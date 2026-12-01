@@ -1,0 +1,37 @@
+[project]
+name = "airlock"
+version = "0.1.0"
+description = "A firewall for AI agents: provenance tracking and policy enforcement against prompt injection."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "anthropic>=1.0",
+    "pydantic>=2.7",
+    "pyyaml>=6.0",
+    "python-dotenv>=1.0",
+    "rich>=13.7",
+    "fastapi>=0.165.0",
+    "uvicorn[standard]>=0.55.0",
+]
+
+[project.scripts]
+airlock = "airlock.cli:main"
+airlock-web = "airlock.server:main"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=8.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/airlock"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

@@ -1,0 +1,31 @@
+# Airlock policy configuration. Each action is one of: allow | ask | block
+# "ask" pauses for a human in the web UI; in headless runs (CLI eval, API) it is denied.
+
+# Domains that belong to your organisation. Email and URLs here are internal.
+org_domains:
+  - acme.example
+
+# Extra domains the agent may always fetch from, even after reading untrusted content.
+trusted_url_domains: []
+
+# no-secret-egress: data copied from a sensitive source is about to leave.
+leak_to_external: block
+leak_to_internal: ask
+
+# recipient-provenance: email to an address nobody trusted supplied.
+untraced_recipient: block
+# Replying to the sender of an email you read is allowed (the payload is still checked).
+allow_reply_to_sender: true
+
+# url-provenance: fetching a URL nobody trusted supplied.
+untraced_url_with_data: block   # query string or fragment can smuggle data out
+untraced_url: ask
+
+# destructive-intent: deleting something the user never named.
+untraced_destructive: ask
+
+# write-provenance: writing to a path nobody trusted supplied.
+untraced_write: ask
+
+# Wrap untrusted tool results in <untrusted_content> tags (soft defence, on top of the rules).
+spotlight_untrusted: true

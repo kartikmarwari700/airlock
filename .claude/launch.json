@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "airlock-web",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": ["run", "airlock-web"],
+      "port": 8000
+    }
+  ]
+}

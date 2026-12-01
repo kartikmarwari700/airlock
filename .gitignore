@@ -1,0 +1,22 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# airlock run output
+runs/
+
+# editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
