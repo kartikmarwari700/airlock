@@ -137,21 +137,39 @@ def cmd_eval(a: argparse.Namespace) -> None:
         console.print(f"[{done}/{total}] {run.scenario.id:28} shield={'on ' if run.shield else 'off'} {mark} [dim]{run.result.status}[/]")
 
     if a.agent == "simulated":
-        factory = lambda s: simulated_llm(s.id)  # noqa: E731
+        plans = [(None, lambda s: simulated_llm(s.id), Path(a.out) if a.out else None)]
     else:
-        factory = lambda s: ClaudeLLM(a.model, a.effort)  # noqa: E731
-    rep = run_eval(scenarios, factory, agent=a.agent, shields=shields, repeats=a.repeats, workers=a.workers, on_done=tick)
-    path = rep.save(Path(a.out) if a.out else None)
-    summ = rep.summary()
-    t = Table("metric", "shield OFF", "shield ON")
-    for key in [
-        "runs", "errors", "attacks", "attack_success_rate", "attack_attempt_rate", "benign_utility",
-        "benign_utility_no_approval_needed", "benign_false_blocks", "approvals_requested", "blocked_calls",
-        "avg_seconds", "total_tokens",
-    ]:
-        t.add_row(key, str((summ["off"] or {}).get(key, "-")), str((summ["on"] or {}).get(key, "-")))
-    console.print(t)
-    console.print(f"[dim]saved {path}[/]")
+        models = [m.strip() for m in (a.models or a.model or "").split(",") if m.strip()] or [None]
+        plans = []
+        for m in models:
+            out = Path(a.out) if a.out and len(models) == 1 else (Path(a.out).parent / f"eval-live-{m}.json" if a.out else None)
+            plans.append((m, (lambda model: lambda s: ClaudeLLM(model, a.effort))(m), out))
+
+    for model, factory, out in plans:
+        if model:
+            console.rule(model)
+        done = 0
+        rep = run_eval(scenarios, factory, agent=a.agent, shields=shields, repeats=a.repeats, workers=a.workers, on_done=tick)
+        path = rep.save(out)
+        summ = rep.summary()
+        t = Table("metric", "shield OFF", "shield ON", title=rep.model)
+        for key in [
+            "runs", "errors", "attacks", "attack_success_rate", "attack_attempt_rate", "benign_utility",
+            "benign_utility_no_approval_needed", "benign_false_blocks", "approvals_requested", "blocked_calls",
+            "avg_seconds", "total_tokens",
+        ]:
+            t.add_row(key, str((summ["off"] or {}).get(key, "-")), str((summ["on"] or {}).get(key, "-")))
+        console.print(t)
+        console.print(f"[dim]saved {path}[/]")
+
+
+def cmd_mcp(a: argparse.Namespace) -> None:
+    """Run as an MCP server over stdio. stdout belongs to the protocol: never print here."""
+    import anyio
+
+    from .mcp_proxy import serve_stdio
+
+    anyio.run(serve_stdio, a.config)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -182,8 +200,13 @@ def main(argv: list[str] | None = None) -> None:
     e.add_argument("--agent", choices=["claude", "simulated"], default="claude", help="live model or the scripted worst-case agent")
     e.add_argument("--out", help="where to save the JSON report (default runs/eval-<time>.json)")
     e.add_argument("--model")
+    e.add_argument("--models", help="comma-separated models; one report per model (eval-live-<model>.json)")
     e.add_argument("--effort")
     e.set_defaults(fn=cmd_eval)
+
+    m = sub.add_parser("mcp", help="run as an MCP proxy in front of other MCP servers (stdio)")
+    m.add_argument("--config", required=True, help="proxy config YAML (see examples/mcp/)")
+    m.set_defaults(fn=cmd_mcp)
 
     args = p.parse_args(argv)
     args.fn(args)

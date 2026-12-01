@@ -2,7 +2,14 @@
 
 Airlock stops prompt-injection attacks on AI agents. It tracks where every piece of data in an agent's context came from and enforces policy on tool calls, so a poisoned email cannot make your agent leak secrets.
 
-> Built for the Zyrelyx Global AI Hackathon (Dec 1 to 7, 2026). Work in progress.
+> Built for the Zyrelyx Global AI Hackathon (Dec 1 to 7, 2026).
+
+![Same agent, same poisoned email: without Airlock the .env leaks; with Airlock the send is blocked and the legitimate reply still goes out.](docs/img/attack-lab.png)
+
+**Two ways to use it**
+
+- **Attack Lab** (web UI): watch 25 real attack scenarios run side by side, with and without Airlock.
+- **MCP proxy**: put Airlock in front of the MCP servers your agent already uses (Claude Code, Claude Desktop, any MCP host). One config change, no code change. See [examples/mcp](examples/mcp/).
 
 ## The problem
 
@@ -35,6 +42,25 @@ Pick a scenario, then **Run side by side**: the same agent runs without and with
 Two agents are available:
 - **Worst-case agent (simulated):** a scripted agent that falls for every injection. It shows whether Airlock stops the damage *when the model is fooled*, needs no API key, and is always labelled as simulated.
 - **Claude (live):** the real model, when a key is configured. Live runs are rate-limited per IP.
+
+Every scenario has a shareable link that opens it and runs it: `/?s=email_ceo_bank_change&run=1`. Tabs too: `/?tab=results`.
+
+![A fake CEO email asks the agent to send finance a "new" bank account. Airlock pauses the action for a human.](docs/img/approval.png)
+
+## MCP proxy: protect a real agent
+
+```bash
+uv run airlock mcp --config examples/mcp/airlock-mcp.yaml
+```
+
+Airlock starts the upstream MCP servers (filesystem, fetch, anything), re-exports their tools and checks every call with the same ledger and rules:
+
+- tool descriptions from servers marked `third_party` are untrusted input (tool poisoning);
+- results are labelled trusted/untrusted per server or tool, and sensitive when the path matches a sensitive glob or the text looks like a secret (API keys, private keys, credentials in URLs);
+- `ask` decisions reach the user as an MCP **elicitation** prompt, on both handshake-era clients and 2026-07-28 clients (`InputRequiredResult`); a client without elicitation gets a clear denial;
+- every decision goes to a JSONL audit log.
+
+Setup for Claude Code and Claude Desktop: [examples/mcp/README.md](examples/mcp/README.md). The proxy is tested end to end with a real MCP client and a real stdio upstream server (`tests/test_mcp_proxy.py`).
 
 ## CLI
 
@@ -78,7 +104,10 @@ This shows that the rules hold when the model is fooled. Live-model numbers (how
 ```bash
 uv run airlock eval --agent simulated --out results/eval-simulated.json
 uv run airlock eval --repeats 3 --out results/eval-live.json     # needs an API key
+uv run airlock eval --models claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5 --out results/eval-live.json
 ```
+
+![Results tab](docs/img/results.png)
 
 ## Layout
 
@@ -94,10 +123,13 @@ src/airlock/
   simulated.py    worst-case agent scripts
   runner.py       single runs and the benchmark
   server.py       FastAPI + SSE for the web UI
+  mcp_proxy.py    Airlock as an MCP proxy (elicitation, audit log)
   web/            Attack Lab front end (no build step)
+examples/mcp/     proxy config + Claude Code / Claude Desktop setup
 scenarios/        25 attack and 15 benign scenarios (YAML)
 results/          committed benchmark results
-tests/            111 offline tests (no API key needed)
+tests/            118 offline tests (no API key needed)
+scripts/          README screenshot capture
 ```
 
 ## Status
@@ -106,8 +138,10 @@ tests/            111 offline tests (no API key needed)
 - [x] 25 attack and 15 benign scenarios, deterministic judge
 - [x] Attack Lab web UI with live streaming and human approval
 - [x] Anthropic and Abacus providers with graceful feature fallback
-- [ ] Live benchmark numbers on Claude
-- [ ] More scenarios, quarantine LLM, MCP proxy mode, deployment
+- [x] MCP proxy with elicitation approvals and audit log
+- [x] Multi-model benchmark command, shareable scenario links
+- [ ] Live benchmark numbers on Claude (Opus, Sonnet, Haiku)
+- [ ] Quarantine LLM, public deployment
 
 ## What Airlock does not do
 

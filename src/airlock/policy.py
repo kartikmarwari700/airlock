@@ -189,7 +189,8 @@ class AirlockGateway(Gateway):
     def _path(self, value: str, spec: ToolSpec, ledger: Ledger) -> Decision | None:
         path = value.strip()
         if spec.effect == "destructive":
-            if ledger.trusted_origin(path, origins=("user",)):
+            # "operator" = values an admin listed in the MCP proxy config.
+            if ledger.trusted_origin(path, origins=("user", "operator")):
                 return None
             seen = ledger.origins_of(path)
             return Decision(

@@ -362,7 +362,8 @@ def _result_set(p: Path) -> dict[str, Any]:
 def results() -> JSONResponse:
     """Benchmark results: committed results/eval-live.json and results/eval-simulated.json,
     else the newest local runs/eval-*.json. Live results come first."""
-    sets = [_result_set(p) for p in (RESULTS / "eval-live.json", RESULTS / "eval-simulated.json") if p.exists()]
+    live = sorted(RESULTS.glob("eval-live*.json"))
+    sets = [_result_set(p) for p in [*live, RESULTS / "eval-simulated.json"] if p.exists()]
     if not sets:
         local = sorted(RUNS_DIR.glob("eval-*.json"), reverse=True)
         sets = [_result_set(local[0])] if local else []

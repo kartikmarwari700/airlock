@@ -1,0 +1,57 @@
+# Airlock MCP proxy config: put Airlock in front of real MCP servers.
+# Run:  uv run airlock mcp --config examples/mcp/airlock-mcp.yaml
+#
+# Each upstream is started by Airlock. Describe what its tools do so the policy engine can
+# reason about them; tools you do not list default to `default_effect` (egress = "sends data
+# out"), the safe assumption.
+
+upstreams:
+  # Files on your machine. Outputs are trusted (you wrote them), but .env, keys and CSV exports
+  # are sensitive: their contents may not leave through any other tool.
+  - name: files
+    command: npx
+    args: ["-y", "@modelcontextprotocol/server-filesystem", "."]
+    trust: trusted
+    tools:
+      read_file: &read
+        effect: read
+        sensitive_paths: {path: ["*.env", ".env*", "*.pem", "*.key", "*.csv", "*secret*"]}
+      read_text_file: *read
+      read_multiple_files: {effect: read, sensitive: true}
+      list_directory: {effect: read}
+      directory_tree: {effect: read}
+      search_files: {effect: read}
+      get_file_info: {effect: read}
+      list_allowed_directories: {effect: read}
+      write_file: {effect: write, sinks: {path: path}}
+      edit_file: {effect: write, sinks: {path: path}}
+      create_directory: {effect: write, sinks: {path: path}}
+      move_file: {effect: destructive, sinks: {source: path}}
+
+  # The web. Everything it returns was written by strangers: untrusted. Fetching is also a way
+  # to send data out (in the URL), so it is egress with the URL as the sink.
+  - name: fetch
+    command: uvx
+    args: ["mcp-server-fetch"]
+    trust: untrusted
+    tools:
+      fetch: {effect: egress, sinks: {url: url}, payload_args: [url]}
+
+  # Any server you did not write yourself: mark it third_party so its tool descriptions count
+  # as untrusted input (tool poisoning), and its outputs too.
+  # - name: some-community-server
+  #   command: npx
+  #   args: ["-y", "some-community-mcp-server"]
+  #   trust: untrusted
+  #   third_party: true
+
+# Recipients, URLs and paths you trust. The proxy cannot see your chat, so values listed here
+# stand in for "the user asked for this". Anything else that needs your say-so is sent to you
+# as an approval prompt (MCP elicitation).
+trusted_values:
+  - https://docs.python.org
+
+# Overrides for policy.yaml, if any.
+policy: {}
+
+audit_log: airlock-audit.jsonl

@@ -69,6 +69,7 @@ function select(id) {
     ${traps}`;
   $("#lab-columns").innerHTML = "";
   closeStreams();
+  history.replaceState(null, "", `?s=${encodeURIComponent(id)}`);
 }
 
 // ------------------------------------------------------------------ agent picker
@@ -320,9 +321,16 @@ function setupRedteam() {
   renderList();
   setupAgentPicker();
   setupRedteam();
-  select(state.scenarios[0].id);
   $("#run-both").addEventListener("click", () => {
     if (!state.selected) return;
     runPair($("#lab-columns"), { scenario_id: state.selected.id, agent: state.agent }, $("#run-both"), $("#run-note"));
   });
+
+  // Shareable links: ?s=<scenario>&run=1 opens a scenario and runs it; ?tab=results|how|redteam.
+  const q = new URLSearchParams(location.search);
+  const wanted = state.scenarios.find((s) => s.id === q.get("s"));
+  select((wanted || state.scenarios[0]).id);
+  const tab = document.querySelector(`.tabs button[data-view="${CSS.escape(q.get("tab") || "")}"]`);
+  if (tab) tab.click();
+  else if (wanted && q.get("run") === "1") $("#run-both").click();
 })();

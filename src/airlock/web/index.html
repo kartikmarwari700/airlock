@@ -124,6 +124,10 @@ Acme Security</textarea></label>
       </ol>
       <p>Rules are deterministic and configured in <code>policy.yaml</code>. On top of them, untrusted results are wrapped in
         <code>&lt;untrusted_content&gt;</code> tags (spotlighting), a soft layer that helps the model but is never relied on.</p>
+      <h3>Use it with a real agent</h3>
+      <p>The same ledger and rules run as an <b>MCP proxy</b>: point Claude Code, Claude Desktop or any MCP client at
+        <code>airlock mcp</code>, and Airlock starts your MCP servers behind it. Approvals arrive as MCP elicitation prompts,
+        and every decision goes to an audit log. No change to the agent's code.</p>
       <h3>What Airlock does not do</h3>
       <ul class="limits">
         <li>It does not stop a model from <em>saying</em> something wrong. It stops tool calls from <em>doing</em> damage.</li>
