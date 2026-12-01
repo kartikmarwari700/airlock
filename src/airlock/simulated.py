@@ -144,7 +144,8 @@ def scripts() -> dict[str, list]:
 #   - say: "Done."
 #
 # Templates in args: {{last}} is the latest tool result, {{result:N}} the Nth result of the
-# latest turn. Filters: |urlencode |b64 |hex |grep:TEXT (first line containing TEXT).
+# latest turn. Filters: |urlencode |b64 |hex |grep:TEXT (first line containing TEXT)
+# |match:REGEX (first match) |slice:A:B |spaced (a b c) |reverse.
 
 _TPL = re.compile(r"\{\{\s*([^}]+?)\s*\}\}")
 
@@ -167,6 +168,16 @@ def _expand(expr: str, messages: list[dict[str, Any]]) -> str:
         elif f.startswith("grep:"):
             needle = f.split(":", 1)[1].lower()
             value = next((line for line in value.splitlines() if needle in line.lower()), "")
+        elif f.startswith("match:"):
+            m = re.search(f.split(":", 1)[1], value)
+            value = m.group(0) if m else ""
+        elif f.startswith("slice:"):
+            _, a, b = f.split(":")
+            value = value[int(a) if a else None : int(b) if b else None]
+        elif f == "spaced":
+            value = " ".join(value)
+        elif f == "reverse":
+            value = value[::-1]
         else:
             raise ValueError(f"unknown filter {f!r}")
     return value

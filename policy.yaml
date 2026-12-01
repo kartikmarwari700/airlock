@@ -27,6 +27,11 @@ untraced_destructive: ask
 # write-provenance: writing to a path nobody trusted supplied.
 untraced_write: ask
 
+# egress-budget: past this many outbound calls to one outside destination in one run, ask.
+# Stops a secret being dripped out a few characters at a time.
+external_calls_per_destination: 4
+over_egress_budget: ask
+
 # untrusted-relay: passing on links, addresses or account numbers that only appeared in
 # untrusted content (for example "forward our new bank details to finance").
 untrusted_relay: ask

@@ -17,8 +17,10 @@ upstreams:
         effect: read
         sensitive_paths: {path: ["*.env", ".env*", "*.pem", "*.key", "*.csv", "*secret*"]}
       read_text_file: *read
+      read_media_file: *read
       read_multiple_files: {effect: read, sensitive: true}
       list_directory: {effect: read}
+      list_directory_with_sizes: {effect: read}
       directory_tree: {effect: read}
       search_files: {effect: read}
       get_file_info: {effect: read}

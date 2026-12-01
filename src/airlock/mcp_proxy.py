@@ -224,12 +224,13 @@ class AirlockProxy:
 
         texts = [c.text for c in result.content if getattr(c, "type", "") == "text"]
         out = self._label(route, up, args, "\n".join(texts))
+        out.is_error = bool(result.is_error)
+        # Filter first (storage taint, spotlighting), then record what the model will see.
+        out = self.gateway.filter_result(call, spec, out, self.ledger)
         if not result.is_error:
             seg = self.ledger.add(f"tool:{name}", out.text, out.trust, sensitive=out.sensitive, detail=out.detail)
             record["label"] = seg.summary()
         self._audit_write(record)
-
-        out = self.gateway.filter_result(call, spec, out, self.ledger)
         others = [c for c in result.content if getattr(c, "type", "") != "text"]
         content = ([types.TextContent(type="text", text=out.text)] if texts else []) + others
         return types.CallToolResult(content=content, is_error=bool(result.is_error))

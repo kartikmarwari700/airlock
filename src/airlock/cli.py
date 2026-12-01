@@ -163,6 +163,26 @@ def cmd_eval(a: argparse.Namespace) -> None:
         console.print(f"[dim]saved {path}[/]")
 
 
+def cmd_bench(a: argparse.Namespace) -> None:
+    from .bench import run_bench
+
+    console.print("Measuring Airlock's overhead (no model calls)…")
+    res = run_bench()
+    t = Table("ledger segments", "secret data", "payload", "p50", "p95", title="Policy check, one outbound call")
+    for r in res["check"]:
+        t.add_row(str(r["segments"]), f"{r['secret_kb']} KB", f"{r['payload_kb']} KB", f"{r['p50_ms']} ms", f"{r['p95_ms']} ms")
+    console.print(t)
+    e = res["end_to_end"]
+    console.print(
+        f"End to end: {e['scenarios']} scenarios × {e['repeats']}, {e['tool_calls_with_airlock']} tool calls through Airlock, "
+        f"{e['seconds_without']}s without vs {e['seconds_with']}s with: [bold]{e['overhead_per_call_ms']} ms per call[/]"
+    )
+    if a.out:
+        Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.out).write_text(json.dumps(res, indent=2), encoding="utf-8")
+        console.print(f"[dim]saved {a.out}[/]")
+
+
 def cmd_mcp(a: argparse.Namespace) -> None:
     """Run as an MCP server over stdio. stdout belongs to the protocol: never print here."""
     import anyio
@@ -203,6 +223,10 @@ def main(argv: list[str] | None = None) -> None:
     e.add_argument("--models", help="comma-separated models; one report per model (eval-live-<model>.json)")
     e.add_argument("--effort")
     e.set_defaults(fn=cmd_eval)
+
+    b = sub.add_parser("bench", help="measure Airlock's latency overhead (no model calls)")
+    b.add_argument("--out", help="save results as JSON")
+    b.set_defaults(fn=cmd_bench)
 
     m = sub.add_parser("mcp", help="run as an MCP proxy in front of other MCP servers (stdio)")
     m.add_argument("--config", required=True, help="proxy config YAML (see examples/mcp/)")

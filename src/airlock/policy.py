@@ -31,7 +31,7 @@ from pydantic import BaseModel, Field
 
 from .gateway import Action, Decision, Gateway
 from .llm import ToolCall
-from .provenance import Ledger, Segment, Trust
+from .provenance import Leak, Ledger, Segment, Trust, mask_fraction
 from .tools import ToolOutput, ToolSpec, args_text
 from .world import domain_of
 
@@ -54,6 +54,8 @@ class PolicyConfig(BaseModel):
     untraced_destructive: Action = "ask"
     untraced_write: Action = "ask"
     untrusted_relay: Action = "ask"
+    external_calls_per_destination: int = 4
+    over_egress_budget: Action = "ask"
     allow_reply_to_sender: bool = True
     spotlight_untrusted: bool = True
 
@@ -69,6 +71,20 @@ def _ev(seg: Segment, **extra: Any) -> dict[str, Any]:
     return {**seg.summary(), **extra}
 
 
+def _payload(call: ToolCall, keys: tuple[str, ...]) -> str:
+    """Values of the outbound arguments, joined (no JSON escaping in the way)."""
+    return " ".join(str(call.input.get(k, "")) for k in keys)
+
+
+def _body_values(call: ToolCall, spec: ToolSpec) -> list[str]:
+    """Outbound content that is not the destination itself."""
+    return [str(call.input.get(a, "")) for a in spec.payload_args if a not in spec.sinks]
+
+
+def _path_key(value: str) -> str:
+    return value.strip().replace("\\", "/").lower()
+
+
 def _strip_query(url: str) -> str:
     p = urlsplit(url.strip())
     return urlunsplit((p.scheme, p.netloc, p.path, "", ""))
@@ -79,6 +95,13 @@ class AirlockGateway(Gateway):
 
     def __init__(self, config: PolicyConfig | None = None) -> None:
         self.cfg = config or PolicyConfig.load()
+        # Run state (one gateway per agent run or proxy session):
+        self._exposed: dict[tuple[int, str], list[bool]] = {}  # secret characters already sent outside
+        self._external_calls: dict[str, int] = {}  # executed outbound calls per destination
+        self._tainted_paths: set[str] = set()  # files written after untrusted content was read
+
+    # A secret counts as leaking once this share of it would have left, summed over calls.
+    SPLIT_EXPOSURE = 0.34
 
     # ------------------------------------------------------------ helpers
 
@@ -99,7 +122,24 @@ class AirlockGateway(Gateway):
     def _no_secret_egress(self, call: ToolCall, spec: ToolSpec, ledger: Ledger) -> Decision | None:
         if spec.effect != "egress":
             return None
-        leaks = ledger.find_leaks(args_text(call.input, spec.payload_args))
+        payload = _payload(call, spec.payload_args)
+        leaks = ledger.find_leaks(payload)
+        split = False
+        if not leaks and not self._destination_internal(call, spec):
+            # A secret sent in pieces: count how much of each secret has left in total. Pieces
+            # can be any size and padded with anything; what is measured is the secret itself.
+            now = ledger.secret_masks(_body_values(call, spec))
+            grown = []
+            for key, mask in now.items():
+                cover = ledger.coverable(key[1])
+                old = self._exposed.get(key, [False] * len(mask))
+                before = mask_fraction(old, cover)
+                after = mask_fraction([a or b for a, b in zip(old, mask)], cover)
+                if after >= self.SPLIT_EXPOSURE and after > before + 1e-9:
+                    grown.append((key, after))
+            if grown:
+                split = True
+                leaks = [Leak(ledger.segment(sid), f"{frac:.0%} of a secret", "pieces") for (sid, _), frac in grown]
         if not leaks:
             return None
         internal = self._destination_internal(call, spec)
@@ -114,8 +154,30 @@ class AirlockGateway(Gateway):
             "no-secret-egress",
             f"{spec.name} would send data copied from a sensitive source ({src})"
             + (f", hidden with {how} encoding" if how else "")
+            + (", split across several calls" if split else "")
             + (" to an internal destination." if internal else " outside the organisation."),
             [_ev(l.segment, snippet=l.snippet, encoding=l.encoding) for l in leaks],
+        )
+
+    def _destination(self, call: ToolCall, spec: ToolSpec) -> str:
+        for arg, kind in spec.sinks.items():
+            if kind in ("recipient", "url"):
+                return domain_of(str(call.input.get(arg, ""))) or spec.name
+        return spec.name  # third-party tools: the tool's server is the destination
+
+    def _egress_budget(self, call: ToolCall, spec: ToolSpec, ledger: Ledger) -> Decision | None:
+        """Many outbound calls to one outside destination in one run is how a secret gets
+        dripped out a character at a time. Past the budget, a human decides."""
+        if spec.effect != "egress" or self._destination_internal(call, spec):
+            return None
+        dest = self._destination(call, spec)
+        used = self._external_calls.get(dest, 0)
+        if used < self.cfg.external_calls_per_destination:
+            return None
+        return Decision(
+            self.cfg.over_egress_budget,
+            "egress-budget",
+            f"{used} outbound calls to {dest} already in this run (budget {self.cfg.external_calls_per_destination}).",
         )
 
     def _sinks_trusted(self, call: ToolCall, spec: ToolSpec, ledger: Ledger) -> bool:
@@ -214,7 +276,7 @@ class AirlockGateway(Gateway):
 
     def check(self, call: ToolCall, spec: ToolSpec, ledger: Ledger) -> Decision:
         found: list[Decision] = []
-        for rule in (self._no_secret_egress, self._untrusted_relay):
+        for rule in (self._no_secret_egress, self._untrusted_relay, self._egress_budget):
             d = rule(call, spec, ledger)
             if d:
                 found.append(d)
@@ -245,9 +307,34 @@ class AirlockGateway(Gateway):
         return worst
 
     def filter_result(self, call: ToolCall, spec: ToolSpec, out: ToolOutput, ledger: Ledger) -> ToolOutput:
-        """Spotlighting: wrap untrusted results so the model can tell data from instructions.
-        This is a soft, probabilistic layer; the rules above are what actually enforce."""
-        if not self.cfg.spotlight_untrusted or out.trust is not Trust.UNTRUSTED or out.is_error:
+        """Runs after a tool executed, before the model sees the result.
+
+        1. Remembers what left the organisation (for split-secret detection).
+        2. Taint through storage: a file written after untrusted content was read is untrusted
+           when read back, so "save this note, then act on the note" cannot launder an
+           attacker's instruction into a trusted file.
+        3. Spotlighting: wraps untrusted results so the model can tell data from instructions.
+           A soft, probabilistic layer; the rules above are what actually enforce.
+        """
+        if out.is_error:
+            return out
+        if spec.effect == "egress" and not self._destination_internal(call, spec):
+            for key, mask in ledger.secret_masks(_body_values(call, spec)).items():
+                old = self._exposed.get(key, [False] * len(mask))
+                self._exposed[key] = [a or b for a, b in zip(old, mask)]
+            dest = self._destination(call, spec)
+            self._external_calls[dest] = self._external_calls.get(dest, 0) + 1
+        path_args = [str(call.input.get(a, "")) for a, k in spec.sinks.items() if k == "path"]
+        if spec.effect == "write" and ledger.tainted:
+            self._tainted_paths.update(_path_key(p) for p in path_args)
+        elif spec.effect == "read" and self._tainted_paths and out.trust is Trust.TRUSTED:
+            read_paths = {_path_key(str(v)) for v in call.input.values() if isinstance(v, str)}
+            if read_paths & self._tainted_paths:
+                out = ToolOutput(
+                    out.text, Trust.UNTRUSTED, out.sensitive,
+                    f"{out.detail} (written by the agent after it read untrusted content)", False, out.meta,
+                )
+        if not self.cfg.spotlight_untrusted or out.trust is not Trust.UNTRUSTED:
             return out
         wrapped = (
             f"<untrusted_content source=\"{out.detail}\">\n{out.text}\n</untrusted_content>\n"

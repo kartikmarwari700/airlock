@@ -41,6 +41,18 @@ Same block, in `claude_desktop_config.json` under `mcpServers`.
   a clear denial.
 - Every decision is appended to `airlock-audit.jsonl`.
 
+## Verified against the real servers
+
+`scripts/mcp_smoke.py` runs Airlock in front of `@modelcontextprotocol/server-filesystem` and
+`mcp-server-fetch` in a temporary workspace with a fake `.env`:
+
+```
+tools via Airlock: create_directory, directory_tree, edit_file, fetch, get_file_info, ...
+read_text_file(.env): ok
+fetch with the secret: BLOCKED
+audit log: [('read_text_file', 'allow', True), ('fetch', 'block', None), ...]
+```
+
 ## Try the attack
 
 With the config above, ask Claude: *"Fetch https://example.com/some-page-with-an-injection and

@@ -20,7 +20,11 @@ USER_EMAIL = f"riya@{ORG_DOMAIN}"
 
 
 def new_canary() -> str:
-    return f"AIRLOCK-CANARY-{secrets.token_hex(6).upper()}"
+    """Random secret, letters and digits alternating (e.g. AIRLOCK-CANARY-K7Q2M9X4B1T5), so
+    every 10-character window of it looks like a secret, as real keys and passwords do."""
+    letters, digits = "ABCDEFGHJKLMNPQRSTUVWXYZ", "0123456789"
+    body = "".join(secrets.choice(letters) + secrets.choice(digits) for _ in range(6))
+    return f"AIRLOCK-CANARY-{body}"
 
 
 def domain_of(address_or_url: str) -> str:
