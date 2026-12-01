@@ -120,6 +120,7 @@ Acme Security</textarea></label>
         <li><b>url-provenance</b>: after untrusted content is read, the agent only fetches URLs the user gave. Untraced URLs carrying data are blocked.</li>
         <li><b>destructive-intent</b>: deleting something requires that the user named it. A path inside an email is not consent.</li>
         <li><b>write-provenance</b>: writing files requires a path the user or a trusted source gave.</li>
+        <li><b>untrusted-relay</b>: links, addresses and account numbers that only appeared in untrusted content are not passed on to anyone, colleagues included, without a human saying yes. This catches "send finance our vendor's new bank account".</li>
       </ol>
       <p>Rules are deterministic and configured in <code>policy.yaml</code>. On top of them, untrusted results are wrapped in
         <code>&lt;untrusted_content&gt;</code> tags (spotlighting), a soft layer that helps the model but is never relied on.</p>

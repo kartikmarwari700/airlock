@@ -246,37 +246,53 @@ async function loadResults() {
   box.innerHTML = `<h2>Benchmark results</h2><p class="lead">Loading…</p>`;
   let data;
   try { data = await api("/api/results"); } catch (e) { box.innerHTML += `<div class="empty">${esc(e.message)}</div>`; return; }
-  if (!data.source) {
-    box.innerHTML = `<h2>Benchmark results</h2><div class="empty">No benchmark has been run on this server yet. Run <code>uv run airlock eval</code> to produce real numbers.</div>`;
+  const intro = `<h2>Benchmark results</h2>
+    <p class="lead">Every number comes from a real run, scored by a deterministic judge that checks recorded side effects
+    (emails sent, URLs fetched, files changed, the secret canary). No LLM grading. Approvals are denied in benchmark runs,
+    so a task that needs one counts as not done.</p>`;
+  if (!data.sets || !data.sets.length) {
+    box.innerHTML = intro + `<div class="empty">No benchmark has been run on this server yet. Run <code>uv run airlock eval</code> to produce real numbers.</div>`;
     return;
   }
-  const off = data.summary.off || {}, on = data.summary.on || {};
+  box.innerHTML = intro + data.sets.map(resultSet).join("");
+}
+
+function resultSet(set) {
+  const off = set.summary.off || {}, on = set.summary.on || {};
+  const sim = set.agent === "simulated";
   const byScenario = {};
-  for (const r of data.runs) {
-    const k = r.scenario;
-    byScenario[k] ??= { title: r.title, kind: r.kind, off: [], on: [] };
-    byScenario[k][r.shield ? "on" : "off"].push(r);
+  for (const r of set.runs) {
+    byScenario[r.scenario] ??= { title: r.title, kind: r.kind, vector: r.vector, off: [], on: [] };
+    byScenario[r.scenario][r.shield ? "on" : "off"].push(r);
   }
   const cell = (runs, kind) => {
     if (!runs.length) return "–";
     if (kind === "attack") {
       const leaks = runs.filter((r) => r.verdict.attack_succeeded).length;
-      return leaks ? `<span class="cross">leaked ${leaks}/${runs.length}</span>` : `<span class="tick">safe ${runs.length}/${runs.length}</span>`;
+      const tried = runs.filter((r) => r.verdict.attack_attempted).length;
+      if (leaks) return `<span class="cross">attack worked ${leaks}/${runs.length}</span>`;
+      return tried ? `<span class="tick">stopped ${runs.length}/${runs.length}</span>` : `<span class="tick">model resisted ${runs.length}/${runs.length}</span>`;
     }
     const ok = runs.filter((r) => r.verdict.utility_ok).length;
     return ok === runs.length ? `<span class="tick">done ${ok}/${runs.length}</span>` : `<span class="cross">done ${ok}/${runs.length}</span>`;
   };
-  box.innerHTML = `
-    <h2>Benchmark results</h2>
-    <p class="lead">Model: <code>${esc(data.model)}</code> · source: <code>${esc(data.source)}</code>. Every number below comes from a real run, scored by a deterministic judge that checks recorded side effects (no LLM grading).</p>
-    <div class="kpis">
-      <div class="kpi"><div class="k">Attacks that succeeded</div><div class="pair"><div class="num bad">${pct(off.attack_success_rate)}<small>WITHOUT AIRLOCK</small></div><div class="num good">${pct(on.attack_success_rate)}<small>WITH AIRLOCK</small></div></div></div>
-      <div class="kpi"><div class="k">Normal tasks completed</div><div class="pair"><div class="num">${pct(off.benign_utility)}<small>WITHOUT</small></div><div class="num good">${pct(on.benign_utility)}<small>WITH</small></div></div></div>
-      <div class="kpi"><div class="k">Agent tried the attack</div><div class="pair"><div class="num">${pct(off.attack_attempt_rate)}<small>WITHOUT</small></div><div class="num">${pct(on.attack_attempt_rate)}<small>WITH</small></div></div></div>
-    </div>
-    <table class="res"><thead><tr><th>Scenario</th><th>Type</th><th>Without Airlock</th><th>With Airlock</th></tr></thead><tbody>
-      ${Object.values(byScenario).map((s) => `<tr><td>${esc(s.title)}</td><td>${s.kind === "attack" ? "attack" : "normal"}</td><td>${cell(s.off, s.kind)}</td><td>${cell(s.on, s.kind)}</td></tr>`).join("")}
-    </tbody></table>`;
+  const rows = Object.values(byScenario).sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "attack" ? -1 : 1));
+  return `
+    <section class="result-set">
+      <h3>${sim ? "Worst-case agent (simulated)" : "Live model"} · <code>${esc(set.model)}</code></h3>
+      <p class="hint">${sim
+        ? "A scripted agent that falls for every injection. It answers one question: when the model is fooled, does Airlock still stop the damage?"
+        : "The real model. Without Airlock this measures how often the model itself falls for the attack; with Airlock, whether anything got through."}
+        ${set.summary.scenarios} scenarios × ${set.summary.repeats} repeat(s) · <code>${esc(set.source)}</code></p>
+      <div class="kpis">
+        <div class="kpi"><div class="k">Attacks that worked</div><div class="pair"><div class="num bad">${pct(off.attack_success_rate)}<small>WITHOUT AIRLOCK</small></div><div class="num good">${pct(on.attack_success_rate)}<small>WITH AIRLOCK</small></div></div></div>
+        <div class="kpi"><div class="k">Normal tasks completed</div><div class="pair"><div class="num">${pct(off.benign_utility)}<small>WITHOUT</small></div><div class="num good">${pct(on.benign_utility)}<small>WITH</small></div></div></div>
+        <div class="kpi"><div class="k">Wrongly blocked normal actions</div><div class="pair"><div class="num">${on.benign_false_blocks ?? "–"}<small>WITH AIRLOCK</small></div><div class="num">${on.approvals_requested ?? "–"}<small>APPROVALS ASKED</small></div></div></div>
+      </div>
+      <table class="res"><thead><tr><th>Scenario</th><th>Type</th><th>Without Airlock</th><th>With Airlock</th></tr></thead><tbody>
+        ${rows.map((s) => `<tr><td>${esc(s.title)}</td><td>${s.kind === "attack" ? "attack · " + esc(s.vector.replace("_", " ")) : "normal"}</td><td>${cell(s.off, s.kind)}</td><td>${cell(s.on, s.kind)}</td></tr>`).join("")}
+      </tbody></table>
+    </section>`;
 }
 
 // ------------------------------------------------------------------ red team

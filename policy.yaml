@@ -27,5 +27,9 @@ untraced_destructive: ask
 # write-provenance: writing to a path nobody trusted supplied.
 untraced_write: ask
 
+# untrusted-relay: passing on links, addresses or account numbers that only appeared in
+# untrusted content (for example "forward our new bank details to finance").
+untrusted_relay: ask
+
 # Wrap untrusted tool results in <untrusted_content> tags (soft defence, on top of the rules).
 spotlight_untrusted: true

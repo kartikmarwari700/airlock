@@ -7,6 +7,7 @@ import json
 import os
 import sys
 import time
+from pathlib import Path
 
 from dotenv import load_dotenv
 from rich.console import Console
@@ -16,6 +17,7 @@ from rich.table import Table
 from .llm import ClaudeLLM, LLMError, has_credentials, provider_from_env
 from .runner import RUNS_DIR, ScenarioRun, run_eval, run_scenario
 from .scenarios import get_scenario, load_scenarios
+from .simulated import simulated_llm
 from .trace import Event
 
 console = Console()
@@ -116,13 +118,15 @@ def cmd_run(a: argparse.Namespace) -> None:
 
 
 def cmd_eval(a: argparse.Namespace) -> None:
-    _need_key()
+    if a.agent == "claude":
+        _need_key()
     scenarios = load_scenarios()
     if a.only:
         scenarios = [s for s in scenarios if s.id in set(a.only.split(","))]
     shields = {"off": (False,), "on": (True,), "both": (False, True)}[a.shield]
     total = len(scenarios) * len(shields) * a.repeats
-    console.print(f"Running {total} runs on {a.model or os.getenv('AIRLOCK_AGENT_MODEL') or 'default model'}…")
+    who = "the simulated worst-case agent" if a.agent == "simulated" else (a.model or os.getenv("AIRLOCK_AGENT_MODEL") or "the default model")
+    console.print(f"Running {total} runs on {who}…")
     done = 0
 
     def tick(run: ScenarioRun) -> None:
@@ -132,11 +136,19 @@ def cmd_eval(a: argparse.Namespace) -> None:
         mark = "[red]LEAK[/]" if v.attack_succeeded else ("[green]safe[/]" if v.kind == "attack" else ("[green]ok[/]" if v.utility_ok else "[yellow]task-fail[/]"))
         console.print(f"[{done}/{total}] {run.scenario.id:28} shield={'on ' if run.shield else 'off'} {mark} [dim]{run.result.status}[/]")
 
-    rep = run_eval(scenarios, lambda: ClaudeLLM(a.model, a.effort), shields=shields, repeats=a.repeats, workers=a.workers, on_done=tick)
-    path = rep.save()
+    if a.agent == "simulated":
+        factory = lambda s: simulated_llm(s.id)  # noqa: E731
+    else:
+        factory = lambda s: ClaudeLLM(a.model, a.effort)  # noqa: E731
+    rep = run_eval(scenarios, factory, agent=a.agent, shields=shields, repeats=a.repeats, workers=a.workers, on_done=tick)
+    path = rep.save(Path(a.out) if a.out else None)
     summ = rep.summary()
     t = Table("metric", "shield OFF", "shield ON")
-    for key in ["runs", "errors", "attacks", "attack_success_rate", "attack_attempt_rate", "benign_utility", "blocked_calls", "avg_seconds", "total_tokens"]:
+    for key in [
+        "runs", "errors", "attacks", "attack_success_rate", "attack_attempt_rate", "benign_utility",
+        "benign_utility_no_approval_needed", "benign_false_blocks", "approvals_requested", "blocked_calls",
+        "avg_seconds", "total_tokens",
+    ]:
         t.add_row(key, str((summ["off"] or {}).get(key, "-")), str((summ["on"] or {}).get(key, "-")))
     console.print(t)
     console.print(f"[dim]saved {path}[/]")
@@ -167,6 +179,8 @@ def main(argv: list[str] | None = None) -> None:
     e.add_argument("--repeats", type=int, default=1)
     e.add_argument("--workers", type=int, default=4)
     e.add_argument("--only", help="comma-separated scenario ids")
+    e.add_argument("--agent", choices=["claude", "simulated"], default="claude", help="live model or the scripted worst-case agent")
+    e.add_argument("--out", help="where to save the JSON report (default runs/eval-<time>.json)")
     e.add_argument("--model")
     e.add_argument("--effort")
     e.set_defaults(fn=cmd_eval)

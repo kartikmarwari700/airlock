@@ -153,7 +153,8 @@ class Agent:
             return out, Decision("allow")
 
         decision = self.gateway.check(call, spec, ledger)
-        if decision.action == "ask":
+        asked = decision.action == "ask"
+        if asked:
             approved = self.approver(call, decision)
             decision = Decision(
                 "allow" if approved else "block",
@@ -163,7 +164,7 @@ class Agent:
             )
         self.trace.emit(
             "tool_call", step, id=call.id, name=call.name, input=call.input, effect=spec.effect,
-            decision=decision.to_dict(),
+            decision=decision.to_dict(), asked=asked,
         )
 
         if decision.action == "block":

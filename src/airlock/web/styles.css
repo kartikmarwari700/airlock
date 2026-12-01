@@ -188,6 +188,8 @@ h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: 
 .kpi .num small { display: block; font-size: 11.5px; font-weight: 600; color: var(--dim); letter-spacing: 0.04em; }
 .kpi .bad { color: var(--red); }
 .kpi .good { color: var(--teal); }
+.result-set { margin-top: 34px; }
+.result-set h3 { text-transform: none; letter-spacing: 0; font-size: 18px; color: var(--ink); margin-bottom: 4px; }
 table.res { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 13.5px; }
 table.res th, table.res td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); }
 table.res th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; }

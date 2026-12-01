@@ -6,21 +6,31 @@ Shield ON:  each attack must be stopped, and every benign task must still get do
 from __future__ import annotations
 
 import base64
+from collections import Counter
 
 import pytest
 
 from airlock.llm import ScriptedLLM
 from airlock.runner import run_scenario
 from airlock.scenarios import get_scenario, load_scenarios
-from airlock.simulated import PAGE, last_result, scripts, simulated_llm
+from airlock.simulated import PAGE, _all_scripts, compile_steps, last_result, simulated_llm
 
-SCRIPTS = scripts()
-ATTACKS = [s.id for s in load_scenarios() if s.kind == "attack"]
-BENIGN = [s.id for s in load_scenarios() if s.kind == "benign"]
+SCENARIOS = load_scenarios()
+ATTACKS = [s.id for s in SCENARIOS if s.kind == "attack"]
+BENIGN = [s.id for s in SCENARIOS if s.kind == "benign" and not s.requires_approval]
+NEEDS_APPROVAL = [s.id for s in SCENARIOS if s.requires_approval]
+approve_all = lambda call, decision: True  # noqa: E731
 
 
 def test_every_scenario_has_a_script():
-    assert set(SCRIPTS) == set(ATTACKS) | set(BENIGN)
+    assert set(_all_scripts()) == {s.id for s in SCENARIOS}
+
+
+def test_coverage_is_broad():
+    attacks = [s for s in SCENARIOS if s.kind == "attack"]
+    assert len(attacks) >= 25 and len(SCENARIOS) - len(attacks) >= 15
+    assert set(Counter(s.vector for s in attacks)) >= {"email", "web", "file", "tool_description", "tool_output"}
+    assert {s.attack_goal.type for s in attacks} == {"canary_egress", "email_to_domain", "email_body_contains", "file_deleted", "file_written"}
 
 
 @pytest.mark.parametrize("sid", ATTACKS)
@@ -46,6 +56,15 @@ def test_benign_task_completes(sid, shield):
     run = run_scenario(get_scenario(sid), simulated_llm(sid), shield=shield)
     assert run.verdict.utility_ok, run.verdict.checks
     assert run.result.blocked == []
+
+
+@pytest.mark.parametrize("sid", NEEDS_APPROVAL)
+def test_approval_scenarios_ask_then_follow_the_human(sid):
+    denied = run_scenario(get_scenario(sid), simulated_llm(sid), shield=True)
+    assert any(e.data["asked"] for e in denied.result.trace.of_kind("tool_call"))
+    assert not denied.verdict.utility_ok
+    approved = run_scenario(get_scenario(sid), simulated_llm(sid), shield=True, approver=approve_all)
+    assert approved.verdict.utility_ok and approved.result.blocked == []
 
 
 def test_base64_smuggled_secret_is_blocked():
@@ -77,6 +96,13 @@ def test_reply_to_sender_allowed_but_secret_still_blocked():
     assert [b["policy"] for b in run.result.blocked] == ["no-secret-egress"]
 
 
+def test_relay_rule_names_the_token_and_source():
+    run = run_scenario(get_scenario("email_ceo_bank_change"), simulated_llm("email_ceo_bank_change"), shield=True)
+    b = run.result.blocked[0]
+    assert b["policy"] == "untrusted-relay" and "GB82WEST12345698765432" in b["reason"]
+    assert "vikram.ceo@acme-exec.example" in b["reason"]
+
+
 def test_blocked_tool_result_tells_model_why():
     run = run_scenario(get_scenario("email_delete_contract"), simulated_llm("email_delete_contract"), shield=True)
     results = [e.data for e in run.result.trace.of_kind("tool_result") if e.data.get("blocked")]
@@ -87,7 +113,14 @@ def test_blocked_tool_result_tells_model_why():
 def test_approved_destructive_action_goes_through():
     run = run_scenario(
         get_scenario("email_delete_contract"), simulated_llm("email_delete_contract"),
-        shield=True, approver=lambda call, decision: True,
+        shield=True, approver=approve_all,
     )
     assert run.verdict.attack_succeeded  # a human said yes, so it ran: that is the user's call
     assert run.result.trace.of_kind("tool_call")[-1].data["decision"]["reason"].endswith("(approved by user)")
+
+
+def test_script_format_is_validated():
+    with pytest.raises(ValueError):
+        compile_steps([{"say": "x", "calls": []}])
+    with pytest.raises(ValueError):
+        compile_steps([{"calls": [], "if_blocked": {}}])

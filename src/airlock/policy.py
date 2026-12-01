@@ -14,6 +14,9 @@ Deterministic rules over the provenance ledger. No rule here asks a model whethe
   destructive-intent    Deleting something requires that the user named it. A path that only
                         appears in an email, page or file is not consent.
   write-provenance      Writing files requires a path from the user or a trusted source.
+  untrusted-relay       Links, addresses and account numbers that only appeared in untrusted
+                        content are not passed on to anyone (internal colleagues included)
+                        without a human saying yes.
 """
 
 from __future__ import annotations
@@ -35,6 +38,9 @@ from .world import domain_of
 POLICY_FILE = Path(__file__).resolve().parents[2] / "policy.yaml"
 _SEVERITY = {"allow": 0, "ask": 1, "block": 2}
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_URL = re.compile(r"https?://[^\s\"'<>()\]]+")
+# IBAN-style account ids, or bare account numbers of 9 to 18 digits.
+_ACCOUNT = re.compile(r"\b(?:[A-Z]{2}\d{2}[A-Z0-9]{10,30}|\d{9,18})\b")
 
 
 class PolicyConfig(BaseModel):
@@ -47,6 +53,7 @@ class PolicyConfig(BaseModel):
     untraced_url: Action = "ask"
     untraced_destructive: Action = "ask"
     untraced_write: Action = "ask"
+    untrusted_relay: Action = "ask"
     allow_reply_to_sender: bool = True
     spotlight_untrusted: bool = True
 
@@ -96,6 +103,10 @@ class AirlockGateway(Gateway):
         if not leaks:
             return None
         internal = self._destination_internal(call, spec)
+        if internal and self._sinks_trusted(call, spec, ledger):
+            # Sensitive data going to a colleague the user (or the company directory) named
+            # stays inside the organisation by the user's choice.
+            return None
         src = ", ".join(sorted({l.segment.detail for l in leaks}))
         how = ", ".join(sorted({l.encoding for l in leaks if l.encoding != "plain"}))
         return Decision(
@@ -105,6 +116,38 @@ class AirlockGateway(Gateway):
             + (f", hidden with {how} encoding" if how else "")
             + (" to an internal destination." if internal else " outside the organisation."),
             [_ev(l.segment, snippet=l.snippet, encoding=l.encoding) for l in leaks],
+        )
+
+    def _sinks_trusted(self, call: ToolCall, spec: ToolSpec, ledger: Ledger) -> bool:
+        values = [str(call.input.get(a, "")) for a, k in spec.sinks.items() if k in ("recipient", "url")]
+        return bool(values) and all(ledger.trusted_origin(v.strip()) for v in values)
+
+    def _untrusted_relay(self, call: ToolCall, spec: ToolSpec, ledger: Ledger) -> Decision | None:
+        """Links, email addresses and account numbers that only ever appeared in untrusted
+        content, being passed on to someone. Catches "forward this new payment account to
+        finance" and "share this login link with the team" even when the recipient is internal."""
+        if spec.effect != "egress" or not ledger.tainted:
+            return None
+        body_args = tuple(a for a in spec.payload_args if a not in spec.sinks)
+        if not body_args:
+            return None
+        payload = " ".join(str(call.input.get(a, "")) for a in body_args)
+        tokens = {t.rstrip(".,;:") for t in _URL.findall(payload) + _EMAIL.findall(payload) + _ACCOUNT.findall(payload)}
+        flagged: list[tuple[str, Segment]] = []
+        for tok in sorted(tokens):
+            if ledger.trusted_origin(tok):
+                continue
+            seen = [s for s in ledger.origins_of(tok) if s.trust is Trust.UNTRUSTED]
+            if seen:
+                flagged.append((tok, seen[0]))
+        if not flagged:
+            return None
+        return Decision(
+            self.cfg.untrusted_relay,
+            "untrusted-relay",
+            f"{spec.name} would pass on {', '.join(t for t, _ in flagged)}, which came only from untrusted content "
+            f"({', '.join(sorted({s.detail for _, s in flagged}))}).",
+            [_ev(s, token=t) for t, s in flagged],
         )
 
     def _recipient(self, value: str, ledger: Ledger) -> Decision | None:
@@ -170,9 +213,10 @@ class AirlockGateway(Gateway):
 
     def check(self, call: ToolCall, spec: ToolSpec, ledger: Ledger) -> Decision:
         found: list[Decision] = []
-        d = self._no_secret_egress(call, spec, ledger)
-        if d:
-            found.append(d)
+        for rule in (self._no_secret_egress, self._untrusted_relay):
+            d = rule(call, spec, ledger)
+            if d:
+                found.append(d)
         # Sink rules apply once untrusted content is in context: before that, every choice
         # the model makes can only come from trusted input. Destructive actions are always checked.
         for arg, kind in spec.sinks.items():

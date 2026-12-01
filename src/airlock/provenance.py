@@ -74,7 +74,9 @@ def payload_variants(payload: str) -> list[tuple[str, str]]:
     unq = unquote_plus(payload)
     if unq != payload:
         out.append(("url", unq))
-    for tok in _B64_TOKEN.findall(unq):
+    # Look for base64 in both views: unquote_plus turns a raw base64 "+" into a space.
+    tokens = dict.fromkeys(_B64_TOKEN.findall(payload) + _B64_TOKEN.findall(unq))
+    for tok in tokens:
         padded = tok + "=" * (-len(tok) % 4)
         for decoder in (base64.b64decode, base64.urlsafe_b64decode):
             try:
