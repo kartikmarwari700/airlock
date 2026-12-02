@@ -15,6 +15,7 @@ build/
 # airlock run output
 runs/
 airlock-audit.jsonl
+video/
 
 # editors / OS
 .vscode/
