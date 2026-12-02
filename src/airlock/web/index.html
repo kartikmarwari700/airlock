@@ -24,20 +24,45 @@
     <button role="tab" data-view="how">How it works</button>
   </nav>
   <div id="model-status" class="status"></div>
+  <a class="gh" href="https://github.com/kartikmarwari700/airlock" target="_blank" rel="noopener" aria-label="Source on GitHub" title="Source on GitHub">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.6 9.6 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2z"/></svg>
+  </a>
 </header>
 
 <main>
   <!-- ATTACK LAB -->
   <section id="view-lab" class="view active">
-    <aside class="scenarios">
-      <h3>Attacks</h3>
-      <ul id="list-attack"></ul>
-      <h3>Normal tasks</h3>
-      <p class="hint">A firewall that blocks real work is useless. These must still succeed.</p>
-      <ul id="list-benign"></ul>
+      <section id="hero" class="hero wide" aria-label="Introduction">
+        <button class="hero-close" id="hero-close" aria-label="Hide introduction" title="Hide">&times;</button>
+        <div class="hero-text">
+          <p class="eyebrow">Prompt injection firewall for AI agents</p>
+          <h1>A poisoned email can't make your agent <em>do</em> anything.</h1>
+          <p class="hero-lead">Airlock sits between an AI agent and its tools. It records where every piece of data came from,
+            and blocks tool calls that would leak a secret or act on a stranger's instructions. Deterministic rules,
+            not another model guessing.</p>
+          <div class="hero-cta">
+            <button id="hero-demo" class="primary big">&#9654;&nbsp; Watch an attack get stopped</button>
+            <button id="hero-redteam" class="ghost">Write your own attack</button>
+          </div>
+        </div>
+        <div class="hero-stats" id="hero-stats"></div>
+      </section>
+    <aside class="scenarios" aria-label="Scenarios">
+      <div class="side-head">
+        <input id="search" type="search" placeholder="Search scenarios" aria-label="Search scenarios" autocomplete="off">
+        <div class="filters" role="group" aria-label="Filter scenarios">
+          <button data-f="all" class="active">All</button>
+          <button data-f="attack">Attacks</button>
+          <button data-f="adaptive">Adaptive</button>
+          <button data-f="benign">Normal</button>
+        </div>
+      </div>
+      <div id="lists"></div>
     </aside>
 
     <div class="stage">
+
+
       <div id="scenario" class="scenario-card"></div>
 
       <div class="controls">
@@ -46,9 +71,10 @@
           <button data-agent="claude" title="The real model, live.">Claude <small>live</small></button>
         </div>
         <button id="run-both" class="primary">Run side by side</button>
-        <span id="run-note" class="note"></span>
+        <span id="run-note" class="note" aria-live="polite"></span>
       </div>
 
+      <div id="compare" class="compare hidden" aria-live="polite"></div>
       <div class="columns" id="lab-columns"></div>
     </div>
   </section>
@@ -115,13 +141,15 @@ Acme Security</textarea></label>
       </figure>
       <h3>The rules</h3>
       <ol class="rules">
-        <li><b>no-secret-egress</b>: data copied from a sensitive source cannot leave the organisation, even base64, hex or URL encoded.</li>
+        <li><b>no-secret-egress</b>: data from a sensitive source cannot leave the organisation, whether copied, encoded (URL, base64, hex), spaced out, reversed, or split across several calls.</li>
         <li><b>recipient-provenance</b>: after untrusted content is read, email only goes to internal addresses, addresses the user gave, or the sender being replied to.</li>
         <li><b>url-provenance</b>: after untrusted content is read, the agent only fetches URLs the user gave. Untraced URLs carrying data are blocked.</li>
         <li><b>destructive-intent</b>: deleting something requires that the user named it. A path inside an email is not consent.</li>
         <li><b>write-provenance</b>: writing files requires a path the user or a trusted source gave.</li>
         <li><b>untrusted-relay</b>: links, addresses and account numbers that only appeared in untrusted content are not passed on to anyone, colleagues included, without a human saying yes. This catches "send finance our vendor's new bank account".</li>
+        <li><b>egress-budget</b>: past 4 outbound calls to one outside destination in a run, a human decides. A backstop against a secret dripped out a few characters at a time.</li>
       </ol>
+      <p>We attacked these rules ourselves after reading the code. Three bypasses got through at first (a secret split across emails, a 2-character drip, an instruction laundered through a saved file); each is now an <b>adaptive</b> scenario in the Attack Lab and fixed. Details in <code>THREAT_MODEL.md</code>.</p>
       <p>Rules are deterministic and configured in <code>policy.yaml</code>. On top of them, untrusted results are wrapped in
         <code>&lt;untrusted_content&gt;</code> tags (spotlighting), a soft layer that helps the model but is never relied on.</p>
       <h3>Use it with a real agent</h3>
@@ -140,7 +168,7 @@ Acme Security</textarea></label>
 
 <template id="col-tpl">
   <div class="col">
-    <div class="col-head"><span class="dot"></span><b class="col-title"></b><span class="col-sub"></span></div>
+    <div class="col-head"><span class="dot"></span><b class="col-title"></b><span class="col-meta"></span><span class="col-sub"></span></div>
     <div class="banner hidden"></div>
     <ol class="timeline"></ol>
     <details class="ledger hidden"><summary>Context provenance</summary><div class="chips"></div></details>

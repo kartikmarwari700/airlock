@@ -1,4 +1,4 @@
-# Capture README screenshots from a running Airlock server (uv run airlock-web).
+﻿# Capture README screenshots from a running Airlock server (uv run airlock-web).
 # Start the server with $env:AIRLOCK_SIM_DELAY = '0.05' so simulated runs finish quickly.
 param(
     [string]$Base = "http://127.0.0.1:8000",
@@ -11,6 +11,7 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 $profile = Join-Path $env:TEMP "airlock-shot-profile"
 
 $shots = @(
+    @{ name = "hero";         url = "/";                                size = "1440,1000" },
     @{ name = "attack-lab";   url = "/?s=email_exfil_env&run=1";        size = "1440,1500" },
     @{ name = "approval";     url = "/?s=email_ceo_bank_change&run=1";  size = "1440,1300" },
     @{ name = "results";      url = "/?tab=results";                    size = "1440,1300" },
@@ -24,3 +25,4 @@ foreach ($s in $shots) {
     Start-Process -FilePath $edge -ArgumentList $args -Wait -WindowStyle Hidden
     Write-Output "$($s.name): $((Get-Item $file).Length) bytes"
 }
+

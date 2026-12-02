@@ -23,6 +23,7 @@ import threading
 import time
 import uuid
 from collections import OrderedDict, defaultdict, deque
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
@@ -258,7 +259,41 @@ def config() -> dict[str, Any]:
         "policy": PolicyConfig.load().model_dump(),
         "limits": {"live_runs_per_10min": LIVE_PER_IP, "approval_timeout_s": APPROVAL_TIMEOUT},
         "custom_task": CUSTOM_TASK,
+        "headline": _headline(),
     }
+
+
+def _mtime(p: Path) -> float:
+    return p.stat().st_mtime if p.exists() else 0.0
+
+
+@lru_cache(maxsize=4)
+def _headline_cached(eval_mtime: float, bench_mtime: float) -> dict[str, Any]:
+    """Numbers for the landing strip, straight from the committed benchmark files."""
+    out: dict[str, Any] = {}
+    ev = RESULTS / "eval-simulated.json"
+    if ev.exists():
+        s = json.loads(ev.read_text(encoding="utf-8"))["summary"]
+        off, on = s.get("off") or {}, s.get("on") or {}
+        attacks = on.get("attacks") or 0
+        out.update(
+            attacks=attacks,
+            leaked_without=round((off.get("attack_success_rate") or 0) * attacks),
+            leaked_with=round((on.get("attack_success_rate") or 0) * attacks),
+            false_blocks=on.get("benign_false_blocks"),
+            scenarios=s.get("scenarios"),
+        )
+    bp = RESULTS / "bench.json"
+    if bp.exists():
+        b = json.loads(bp.read_text(encoding="utf-8"))
+        out["overhead_ms"] = b.get("end_to_end", {}).get("overhead_per_call_ms")
+        if b.get("check"):
+            out["check_p50_ms"] = b["check"][0].get("p50_ms")
+    return out
+
+
+def _headline() -> dict[str, Any]:
+    return _headline_cached(_mtime(RESULTS / "eval-simulated.json"), _mtime(RESULTS / "bench.json"))
 
 
 @app.get("/api/scenarios")

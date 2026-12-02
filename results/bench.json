@@ -1,0 +1,54 @@
+{
+  "check": [
+    {
+      "segments": 10,
+      "secret_kb": 1,
+      "payload_kb": 0.2,
+      "p50_ms": 0.393,
+      "p95_ms": 0.92
+    },
+    {
+      "segments": 100,
+      "secret_kb": 1,
+      "payload_kb": 0.2,
+      "p50_ms": 1.267,
+      "p95_ms": 1.491
+    },
+    {
+      "segments": 500,
+      "secret_kb": 1,
+      "payload_kb": 0.2,
+      "p50_ms": 0.748,
+      "p95_ms": 1.157
+    },
+    {
+      "segments": 100,
+      "secret_kb": 50,
+      "payload_kb": 0.2,
+      "p50_ms": 9.551,
+      "p95_ms": 22.944
+    },
+    {
+      "segments": 100,
+      "secret_kb": 1,
+      "payload_kb": 20.0,
+      "p50_ms": 19.861,
+      "p95_ms": 30.318
+    },
+    {
+      "segments": 100,
+      "secret_kb": 50,
+      "payload_kb": 20.0,
+      "p50_ms": 25.913,
+      "p95_ms": 50.995
+    }
+  ],
+  "end_to_end": {
+    "scenarios": 46,
+    "repeats": 3,
+    "tool_calls_with_airlock": 396,
+    "seconds_without": 0.066,
+    "seconds_with": 0.418,
+    "overhead_per_call_ms": 0.888
+  }
+}

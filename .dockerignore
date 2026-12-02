@@ -1,0 +1,15 @@
+.venv
+.env
+.env.*
+!.env.example
+.git
+.github
+.claude
+runs
+docs
+thumbnail
+tests
+scripts
+**/__pycache__
+*.pyc
+airlock-audit.jsonl
