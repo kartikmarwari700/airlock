@@ -12,8 +12,6 @@ services:
     envVars:
       - key: ABACUS_API_KEY
         sync: false
-      - key: ANTHROPIC_API_KEY
-        sync: false
       - key: AIRLOCK_AGENT_MODEL
         value: claude-haiku-5-5
       - key: AIRLOCK_LIVE_BUDGET_USD
