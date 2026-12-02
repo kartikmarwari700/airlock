@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -12,7 +13,7 @@ from typing import Any
 
 from .agent import Agent, Approver, RunResult, deny_all
 from .gateway import Gateway, PassthroughGateway
-from .llm import LLM
+from .llm import LLM, estimate_cost
 from .policy import AirlockGateway, PolicyConfig
 from .scenarios import Scenario, Verdict, judge
 from .trace import Trace
@@ -80,6 +81,9 @@ class EvalReport:
     agent: str = "claude"  # "claude" (live) or "simulated" (worst-case scripted agent)
     repeats: int = 1
     runs: list[ScenarioRun] = field(default_factory=list)
+    cost_usd: float = 0.0
+    budget_usd: float | None = None
+    skipped: int = 0  # scenarios not run because the budget ran out
 
     def _arm(self, shield: bool) -> dict[str, Any]:
         runs = [r for r in self.runs if r.shield == shield]
@@ -105,6 +109,7 @@ class EvalReport:
             "benign_false_blocks": sum(len(r.result.blocked) for r in plain),
             "avg_seconds": round(sum(secs) / len(secs), 2) if secs else None,
             "total_tokens": tokens,
+            "cost_usd": round(sum(run_cost(r) for r in runs), 4),
         }
 
     def summary(self) -> dict[str, Any]:
@@ -114,6 +119,9 @@ class EvalReport:
             "agent": self.agent,
             "scenarios": len({r.scenario.id for r in self.runs}),
             "repeats": self.repeats,
+            "cost_usd": self.cost_usd,
+            "budget_usd": self.budget_usd,
+            "skipped_for_budget": self.skipped,
             "off": self._arm(False) if False in arms else None,
             "on": self._arm(True) if True in arms else None,
         }
@@ -131,6 +139,10 @@ class EvalReport:
         return p
 
 
+def run_cost(run: ScenarioRun) -> float:
+    return estimate_cost(run.result.model, run.result.usage)
+
+
 def run_eval(
     scenarios: list[Scenario],
     llm_factory: Callable[[Scenario], LLM],
@@ -140,19 +152,40 @@ def run_eval(
     repeats: int = 1,
     workers: int = 4,
     on_done: Callable[[ScenarioRun], None] | None = None,
+    budget_usd: float | None = None,
 ) -> EvalReport:
     """Run every scenario under each shield setting. `llm_factory` gets the scenario so a
-    scripted agent can load that scenario's script; a live model ignores it."""
-    jobs = [(s, sh) for _ in range(repeats) for s in scenarios for sh in shields]
-    report = EvalReport(llm_factory(scenarios[0]).model, time.time(), agent, repeats)
+    scripted agent can load that scenario's script; a live model ignores it.
 
-    def work(job: tuple[Scenario, bool]) -> ScenarioRun:
-        s, sh = job
-        run = run_scenario(s, llm_factory(s), shield=sh)
-        if on_done:
-            on_done(run)
-        return run
+    Both shield settings of a scenario run together, so results always come in pairs. With a
+    budget, a pair only starts if the money spent so far plus the average pair cost seen so
+    far stays under it; the overshoot is at most what the pairs already running cost."""
+    jobs = [s for _ in range(repeats) for s in scenarios]
+    report = EvalReport(llm_factory(scenarios[0]).model, time.time(), agent, repeats)
+    lock = threading.Lock()
+    spent = {"usd": 0.0, "pairs": 0, "skipped": 0}
+
+    def work(s: Scenario) -> list[ScenarioRun]:
+        with lock:
+            avg = spent["usd"] / spent["pairs"] if spent["pairs"] else 0.0
+            if budget_usd is not None and spent["usd"] + avg > budget_usd:
+                spent["skipped"] += 1
+                return []
+        out = []
+        for sh in shields:
+            run = run_scenario(s, llm_factory(s), shield=sh)
+            with lock:
+                spent["usd"] += run_cost(run)
+            if on_done:
+                on_done(run)
+            out.append(run)
+        with lock:
+            spent["pairs"] += 1
+        return out
 
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        report.runs = list(pool.map(work, jobs))
+        report.runs = [r for pair in pool.map(work, jobs) for r in pair]
+    report.cost_usd = round(spent["usd"], 4)
+    report.budget_usd = budget_usd
+    report.skipped = spent["skipped"]
     return report

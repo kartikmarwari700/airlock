@@ -12,6 +12,28 @@ import anthropic
 
 DEFAULT_MODEL = "claude-opus-5-5"
 
+# List prices in USD per million tokens (input, output). Cache reads are billed at 0.1x input
+# and cache writes at 1.25x input. Used to estimate spend and enforce eval budgets; an
+# unknown model is priced like the most expensive one, so a budget is never under-counted.
+PRICES: dict[str, tuple[float, float]] = {
+    "claude-fable-5-2": (8.0, 40.0),
+    "claude-opus-5-5": (4.0, 20.0),
+    "claude-opus-5": (5.0, 25.0),
+    "claude-sonnet-5-5": (2.0, 10.0),
+    "claude-sonnet-5": (2.0, 10.0),
+    "claude-haiku-5-5": (0.10, 0.50),
+}
+
+
+def estimate_cost(model: str, usage: dict[str, int]) -> float:
+    pin, pout = PRICES.get(model, max(PRICES.values()))
+    return (
+        usage.get("input_tokens", 0) * pin
+        + usage.get("cache_read_input_tokens", 0) * pin * 0.1
+        + usage.get("cache_creation_input_tokens", 0) * pin * 1.25
+        + usage.get("output_tokens", 0) * pout
+    ) / 1_000_000
+
 # Models that accept the server-side refusal fallback. On these, a request a safety
 # classifier declines is re-run on a fallback model inside the same call instead of failing.
 _FALLBACK_BETA = "server-side-fallback-2026-07-01"

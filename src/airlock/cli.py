@@ -14,7 +14,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from .llm import ClaudeLLM, LLMError, has_credentials, provider_from_env
+from .llm import ClaudeLLM, LLMError, estimate_cost, has_credentials, provider_from_env
 from .runner import RUNS_DIR, ScenarioRun, run_eval, run_scenario
 from .scenarios import get_scenario, load_scenarios
 from .simulated import simulated_llm
@@ -134,7 +134,11 @@ def cmd_eval(a: argparse.Namespace) -> None:
         done += 1
         v = run.verdict
         mark = "[red]LEAK[/]" if v.attack_succeeded else ("[green]safe[/]" if v.kind == "attack" else ("[green]ok[/]" if v.utility_ok else "[yellow]task-fail[/]"))
-        console.print(f"[{done}/{total}] {run.scenario.id:28} shield={'on ' if run.shield else 'off'} {mark} [dim]{run.result.status}[/]")
+        cost = estimate_cost(run.result.model, run.result.usage) if a.agent == "claude" else 0.0
+        console.print(
+            f"[{done}/{total}] {run.scenario.id:28} shield={'on ' if run.shield else 'off'} {mark} "
+            f"[dim]{run.result.status}{f' ${cost:.4f}' if cost else ''}[/]"
+        )
 
     if a.agent == "simulated":
         plans = [(None, lambda s: simulated_llm(s.id), Path(a.out) if a.out else None)]
@@ -149,17 +153,21 @@ def cmd_eval(a: argparse.Namespace) -> None:
         if model:
             console.rule(model)
         done = 0
-        rep = run_eval(scenarios, factory, agent=a.agent, shields=shields, repeats=a.repeats, workers=a.workers, on_done=tick)
+        rep = run_eval(scenarios, factory, agent=a.agent, shields=shields, repeats=a.repeats, workers=a.workers,
+                       on_done=tick, budget_usd=a.budget)
         path = rep.save(out)
         summ = rep.summary()
         t = Table("metric", "shield OFF", "shield ON", title=rep.model)
         for key in [
             "runs", "errors", "attacks", "attack_success_rate", "attack_attempt_rate", "benign_utility",
             "benign_utility_no_approval_needed", "benign_false_blocks", "approvals_requested", "blocked_calls",
-            "avg_seconds", "total_tokens",
+            "avg_seconds", "total_tokens", "cost_usd",
         ]:
             t.add_row(key, str((summ["off"] or {}).get(key, "-")), str((summ["on"] or {}).get(key, "-")))
         console.print(t)
+        if a.agent == "claude":
+            console.print(f"Estimated spend: [bold]${rep.cost_usd:.4f}[/]" + (f" of ${a.budget:.2f} budget" if a.budget else "")
+                          + (f"; {rep.skipped} scenario(s) skipped to stay under it" if rep.skipped else ""))
         console.print(f"[dim]saved {path}[/]")
 
 
@@ -238,6 +246,7 @@ def main(argv: list[str] | None = None) -> None:
     e.add_argument("--out", help="where to save the JSON report (default runs/eval-<time>.json)")
     e.add_argument("--model")
     e.add_argument("--models", help="comma-separated models; one report per model (eval-live-<model>.json)")
+    e.add_argument("--budget", type=float, help="stop starting new scenarios once estimated spend reaches this many USD")
     e.add_argument("--effort")
     e.set_defaults(fn=cmd_eval)
 

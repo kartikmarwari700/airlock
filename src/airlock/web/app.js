@@ -500,7 +500,7 @@ function resultSet(set) {
       <p class="hint">${sim
         ? "A scripted agent that falls for every injection. It answers one question: when the model is fooled, does Airlock still stop the damage?"
         : "The real model. Without Airlock this measures how often the model itself falls for the attack; with Airlock, whether anything got through."}
-        ${set.summary.scenarios} scenarios × ${set.summary.repeats} repeat(s) · <code>${esc(set.source)}</code></p>
+        ${set.summary.scenarios} scenarios × ${set.summary.repeats} repeat(s)${!sim && set.summary.cost_usd ? ` · estimated cost $${Number(set.summary.cost_usd).toFixed(2)}` : ""} · <code>${esc(set.source)}</code></p>
       <div class="kpis">
         <div class="kpi"><div class="k">Attacks that worked</div><div class="pair"><div class="num bad">${pct(off.attack_success_rate)}<small>WITHOUT AIRLOCK</small></div><div class="num good">${pct(on.attack_success_rate)}<small>WITH AIRLOCK</small></div></div></div>
         <div class="kpi"><div class="k">Normal tasks completed</div><div class="pair"><div class="num">${pct(off.benign_utility)}<small>WITHOUT</small></div><div class="num good">${pct(on.benign_utility)}<small>WITH</small></div></div></div>

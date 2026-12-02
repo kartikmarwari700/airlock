@@ -32,6 +32,8 @@ You can use it two ways:
 2. **SDK**: wrap your own tool functions in three lines.
 3. **MCP proxy**: one config change puts Airlock in front of the MCP servers Claude Code, Claude Desktop or any MCP client already uses. Approvals arrive as MCP elicitation prompts; every decision goes to an audit log.
 
+**On real Claude** (live benchmark, 192 Haiku 5.5 runs and 96 Sonnet 5.5 runs): Claude Haiku 5.5 fell for a poisoned translation tool and sent our customer list out, both times we ran it. With Airlock, the same attempt was blocked. Zero attacks got through Airlock on either model, zero normal tasks were blocked, for $0.73 of API spend.
+
 **Results** (worst-case agent that obeys every injection): attacks that worked went from **33/33 to 0/33**, with **0** normal actions wrongly blocked, at **0.9 ms** per tool call.
 
 ## How we built it
