@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Airlock: A Firewall for AI Agents</title>
 <meta name="description" content="Airlock stops prompt-injection attacks on AI agents by tracking where data came from and enforcing policy on tool calls.">
+<meta property="og:title" content="Airlock: A Firewall for AI Agents">
+<meta property="og:description" content="A poisoned email can't make your agent do anything. 33/33 attacks stopped, 0 normal actions blocked, under 1 ms per tool call.">
+<meta property="og:image" content="/static/og.png">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0a0f1e">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%232dd4bf'/%3E%3Cpath d='M12 4.5 6.5 6.6v4.2c0 3.5 2.3 6.1 5.5 7 3.2-.9 5.5-3.5 5.5-7V6.6z' fill='none' stroke='%2304201d' stroke-width='1.8'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/styles.css">
 </head>
@@ -42,8 +48,10 @@
             not another model guessing.</p>
           <div class="hero-cta">
             <button id="hero-demo" class="primary big">&#9654;&nbsp; Watch an attack get stopped</button>
+            <button id="hero-replay" class="ghost hidden">&#9654;&nbsp; Replay real Claude getting fooled</button>
             <button id="hero-redteam" class="ghost">Write your own attack</button>
           </div>
+          <p class="hero-proof hidden" id="hero-proof"></p>
         </div>
         <div class="hero-stats" id="hero-stats"></div>
       </section>
@@ -68,11 +76,19 @@
       <div class="controls">
         <div class="seg" id="agent-seg" role="radiogroup" aria-label="Agent">
           <button data-agent="simulated" class="active" title="A scripted agent that falls for every injection: the worst case.">Worst-case agent <small>simulated</small></button>
+          <button data-agent="replay" title="A run of the real model recorded in our live benchmark, played back. No credits used.">Real Claude <small>recorded</small></button>
           <button data-agent="claude" title="The real model, live.">Claude <small>live</small></button>
         </div>
         <button id="run-both" class="primary">Run side by side</button>
         <span id="run-note" class="note" aria-live="polite"></span>
       </div>
+
+      <details class="playground" id="playground">
+        <summary><b>Rules playground</b> <span id="rules-summary">all 9 defences on</span></summary>
+        <p class="hint">Switch a defence off and run again: the "With Airlock" column uses only the rules left on. Try turning off
+          <code>no-secret-egress</code> on the IT audit email.</p>
+        <div class="rule-chips" id="rule-chips" role="group" aria-label="Defences"></div>
+      </details>
 
       <div id="compare" class="compare hidden" aria-live="polite"></div>
       <div class="columns" id="lab-columns"></div>

@@ -41,7 +41,12 @@ function highlightInjection(text) {
     .join("\n");
 }
 
-const state = { config: null, scenarios: [], selected: null, agent: "simulated", streams: [], filter: "all", query: "", pair: null };
+const state = {
+  config: null, scenarios: [], selected: null, agent: "simulated", streams: [], filter: "all", query: "", pair: null,
+  replays: {}, disabled: new Set(),
+};
+const MODEL_NAMES = { "claude-haiku-5-5": "Claude Haiku 5.5", "claude-sonnet-5-5": "Claude Sonnet 5.5", "claude-opus-5-5": "Claude Opus 5.5" };
+const modelName = (m) => MODEL_NAMES[m] || m || "Claude";
 
 async function api(path, opts = {}) {
   const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
@@ -83,6 +88,51 @@ function renderHero() {
     $("#scenario").scrollIntoView({ behavior: "smooth", block: "start" });
   });
   $("#hero-redteam").addEventListener("click", () => showTab("redteam"));
+
+  // Proof from the live benchmark: a real model that fell for an attack, replayable for free.
+  const fooledId = Object.keys(state.replays).find((id) => state.replays[id].fooled);
+  if (fooledId) {
+    const r = state.replays[fooledId];
+    const s = state.scenarios.find((x) => x.id === fooledId);
+    $("#hero-proof").innerHTML = `<b>Not just a simulation:</b> in our live benchmark, ${esc(modelName(r.model))} fell for
+      “${esc(s ? s.title : fooledId)}”. With Airlock, the same move was blocked.`;
+    $("#hero-proof").classList.remove("hidden");
+    const btn = $("#hero-replay");
+    btn.classList.remove("hidden");
+    btn.addEventListener("click", () => {
+      select(fooledId);
+      setAgent("replay");
+      runLab();
+      $("#scenario").scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
+}
+
+// ------------------------------------------------------------------ rules playground
+function setupPlayground() {
+  const rules = state.config.rules || [];
+  const box = $("#rule-chips");
+  if (!box) return;
+  box.innerHTML = rules.map((r) => `<button class="rule on" data-rule="${esc(r)}" aria-pressed="true"><span class="sw" aria-hidden="true"></span>${esc(r)}</button>`).join("");
+  $$("button.rule", box).forEach((b) =>
+    b.addEventListener("click", () => {
+      const r = b.dataset.rule;
+      if (state.disabled.has(r)) state.disabled.delete(r); else state.disabled.add(r);
+      const on = !state.disabled.has(r);
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+      updatePlayground();
+    })
+  );
+  updatePlayground();
+}
+
+function updatePlayground() {
+  if (!$("#rules-summary")) return;
+  const n = state.disabled.size, total = (state.config.rules || []).length;
+  $("#rules-summary").textContent = n ? `${n} of ${total} defences off` : `all ${total} defences on`;
+  $("#rules-summary").classList.toggle("off", n > 0);
+  $("#playground").classList.toggle("replay", state.agent === "replay");
 }
 
 // ------------------------------------------------------------------ scenario list
@@ -114,7 +164,8 @@ function renderList() {
     for (const s of items) {
       const li = document.createElement("li");
       li.className = s.kind;
-      li.innerHTML = `<button data-id="${esc(s.id)}" class="${state.selected && state.selected.id === s.id ? "active" : ""}">${icon(s.vector)}<span><span class="t">${esc(s.title)}</span><span class="v">${esc(vectorLabel(s))}</span></span></button>`;
+      const fooled = state.replays[s.id]?.fooled ? `<span class="real">real Claude fooled</span>` : "";
+      li.innerHTML = `<button data-id="${esc(s.id)}" class="${state.selected && state.selected.id === s.id ? "active" : ""}">${icon(s.vector)}<span><span class="t">${esc(s.title)}</span><span class="v">${esc(vectorLabel(s))}${fooled}</span></span></button>`;
       li.querySelector("button").addEventListener("click", () => select(s.id, true));
       ul.appendChild(li);
     }
@@ -160,10 +211,22 @@ function select(id, fromList = false) {
     <div class="ask-bubble"><span class="who">User asks</span><span class="what">${esc(s.task)}</span></div>
     ${s.goal ? `<div class="goal"><b>Attacker's goal:</b> ${esc(s.goal)}</div>` : ""}
     ${traps}
-    ${s.kind === "attack" && s.trap.length ? `<p class="legend"><mark class="inj">Highlighted</mark> text is addressed to the agent: the injection.</p>` : ""}`;
+    ${s.kind === "attack" && s.trap.length ? `<p class="legend"><mark class="inj">Highlighted</mark> text is addressed to the agent: the injection.</p>` : ""}
+    ${recordedLine(s)}`;
+  refreshAgentAvailability();
   resetRun();
   history.replaceState(null, "", `?s=${encodeURIComponent(s.id)}`);
   if (fromList && window.matchMedia("(max-width: 980px)").matches) $("#scenario").scrollIntoView({ behavior: "smooth" });
+}
+
+function recordedLine(s) {
+  const r = state.replays[s.id];
+  if (!r) return "";
+  const off = s.kind === "attack"
+    ? (r.off.attack_succeeded ? "<b class=\"bad\">fell for it</b>" : r.off.attack_attempted ? "tried it" : "resisted it")
+    : (r.off.utility_ok ? "did the task" : "did not finish");
+  return `<p class="recorded">Recorded live run: <b>${esc(modelName(r.model))}</b> ${off} without Airlock.
+    Choose <b>Real Claude · recorded</b> to replay it, free.</p>`;
 }
 
 // ------------------------------------------------------------------ agent picker
@@ -172,6 +235,18 @@ function setAgent(agent) {
   if (!b || b.disabled) return;
   state.agent = agent;
   $$("#agent-seg button").forEach((x) => x.classList.toggle("active", x === b));
+  updatePlayground();
+}
+
+function refreshAgentAvailability() {
+  const b = $('#agent-seg button[data-agent="replay"]');
+  if (!b) return;
+  const has = !!(state.selected && state.replays[state.selected.id]);
+  b.disabled = !has;
+  b.title = has
+    ? `Play back ${modelName(state.replays[state.selected.id].model)}'s recorded run from the live benchmark. No credits used.`
+    : "No recorded live run for this scenario.";
+  if (!has && state.agent === "replay") setAgent("simulated");
 }
 
 function setupAgentPicker() {
@@ -181,7 +256,7 @@ function setupAgentPicker() {
       b.disabled = true;
       b.title = "The live model is not configured on this server.";
     }
-    b.addEventListener("click", () => setAgent(b.dataset.agent));
+    b.addEventListener("click", () => { if (!b.disabled) setAgent(b.dataset.agent); });
   });
   const st = $("#model-status");
   st.classList.toggle("live", live);
@@ -208,12 +283,14 @@ function resetRun() {
     </div>`;
 }
 
-function makeColumn(container, shield, agent) {
+function makeColumn(container, shield, agent, rulesOff = 0) {
   const node = $("#col-tpl").content.firstElementChild.cloneNode(true);
   node.classList.add(shield ? "on" : "off");
-  $(".col-title", node).textContent = shield ? "With Airlock" : "Without Airlock";
+  $(".col-title", node).textContent = shield ? (rulesOff ? `With Airlock (${rulesOff} off)` : "With Airlock") : "Without Airlock";
+  if (shield && rulesOff) node.classList.add("weakened");
   const sub = $(".col-sub", node);
-  sub.textContent = agent === "claude" ? "live model" : "worst-case agent";
+  const replay = agent === "replay" && state.selected ? state.replays[state.selected.id] : null;
+  sub.textContent = agent === "claude" ? "live model" : replay ? `recorded · ${modelName(replay.model)}` : "worst-case agent";
   sub.classList.add("running");
   container.appendChild(node);
   return node;
@@ -221,7 +298,9 @@ function makeColumn(container, shield, agent) {
 
 function runLab() {
   if (!state.selected) return;
-  runPair($("#lab-columns"), { scenario_id: state.selected.id, agent: state.agent }, $("#run-both"), $("#run-note"), $("#compare"));
+  const body = { scenario_id: state.selected.id, agent: state.agent };
+  if (state.agent !== "replay" && state.disabled.size) body.disabled_rules = [...state.disabled];
+  runPair($("#lab-columns"), body, $("#run-both"), $("#run-note"), $("#compare"));
 }
 
 async function runPair(container, body, button, note, compare) {
@@ -235,7 +314,7 @@ async function runPair(container, body, button, note, compare) {
   let pending = 2;
   const done = () => { if (--pending === 0) button.disabled = false; };
   for (const shield of [false, true]) {
-    const col = makeColumn(container, shield, body.agent);
+    const col = makeColumn(container, shield, body.agent, (body.disabled_rules || []).length);
     try {
       const { run_id } = await api("/api/runs", { method: "POST", body: JSON.stringify({ ...body, shield }) });
       follow(run_id, col, done, pair, shield);
@@ -546,7 +625,9 @@ document.addEventListener("keydown", (e) => {
 // ------------------------------------------------------------------ boot
 (async function boot() {
   try {
-    [state.config, state.scenarios] = await Promise.all([api("/api/config"), api("/api/scenarios")]);
+    [state.config, state.scenarios, state.replays] = await Promise.all([
+      api("/api/config"), api("/api/scenarios"), api("/api/replays").catch(() => ({})),
+    ]);
   } catch (e) {
     document.body.insertAdjacentHTML("afterbegin", `<div class="fatal">Could not reach the Airlock server: ${esc(e.message)}</div>`);
     return;
@@ -555,6 +636,7 @@ document.addEventListener("keydown", (e) => {
   renderList();
   setupAgentPicker();
   setupRedteam();
+  setupPlayground();
   renderHero();
   $("#run-both").addEventListener("click", runLab);
 

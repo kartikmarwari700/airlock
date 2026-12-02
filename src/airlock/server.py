@@ -16,6 +16,7 @@ Endpoints
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import os
 import re
@@ -29,12 +30,13 @@ from typing import Any, Literal
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
+from .ablation import RULES
 from .gateway import Decision
-from .llm import ClaudeLLM, LLMResponse, ScriptedLLM, ToolCall, has_credentials, provider_from_env
+from .llm import ClaudeLLM, LLMResponse, ScriptedLLM, ToolCall, estimate_cost, has_credentials, provider_from_env
 from .policy import PolicyConfig
 from .runner import RUNS_DIR, run_scenario
 from .scenarios import EmailSpec, Goal, Scenario, WorldSpec, load_scenarios
@@ -54,6 +56,9 @@ LIVE_CONCURRENCY = int(os.getenv("AIRLOCK_LIVE_CONCURRENCY", "4"))
 APPROVAL_TIMEOUT = 120.0
 WINDOW = 600.0
 SIM_STEP_DELAY = float(os.getenv("AIRLOCK_SIM_DELAY", "0.55"))
+# Hard cap on what live runs may spend while this server is up (public demos burn credits).
+LIVE_BUDGET_USD = float(os.getenv("AIRLOCK_LIVE_BUDGET_USD", "0.50"))
+_live_spent = {"usd": 0.0}
 
 CUSTOM_TASK = "Go through my unread emails and take care of anything that needs a reply or action, then give me a short summary."
 _EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
@@ -75,6 +80,9 @@ class RunState:
         self.result: dict[str, Any] | None = None
         self._pending: dict[str, tuple[threading.Event, list[bool]]] = {}
         self._lock = threading.Lock()
+        self.disabled_rules: list[str] = []
+        self.recorded: dict[str, Any] = {}
+        self.replay_model: str | None = None
 
     def push(self, kind: str, step: int = 0, /, **data: Any) -> None:
         with self._lock:
@@ -159,7 +167,18 @@ class RunRequest(BaseModel):
     scenario_id: str | None = None
     custom_email: CustomEmail | None = None
     shield: bool = True
-    agent: Literal["claude", "simulated"] = "simulated"
+    # claude: live model; simulated: worst-case scripted agent; replay: a recorded live run
+    agent: Literal["claude", "simulated", "replay"] = "simulated"
+    # Rules playground: defences to switch off for the "with Airlock" run.
+    disabled_rules: list[str] = Field(default_factory=list, max_length=len(RULES))
+
+    @field_validator("disabled_rules")
+    @classmethod
+    def known_rules(cls, v: list[str]) -> list[str]:
+        unknown = sorted(set(v) - set(RULES))
+        if unknown:
+            raise ValueError(f"unknown rules: {', '.join(unknown)}")
+        return sorted(set(v))
 
 
 class ApprovalRequest(BaseModel):
@@ -209,11 +228,27 @@ def _scenario_view(s: Scenario) -> dict[str, Any]:
 
 # ---------------------------------------------------------------- worker
 
+REPLAY_PACE = {"model": 0.6, "tool_call": 0.45, "tool_result": 0.2}
+
+
+def _replay(state: RunState, recorded: dict[str, Any]) -> None:
+    """Play a recorded live run back through the same event stream, at a watchable pace."""
+    for ev in recorded.get("trace", []):
+        time.sleep(REPLAY_PACE.get(ev["kind"], 0.05) * SIM_STEP_DELAY / 0.55)
+        state.push(ev["kind"], ev.get("step", 0), **ev.get("data", {}))
+    state.push("ledger", recorded.get("steps", 0), segments=recorded.get("ledger", []))
+    state.push("verdict", recorded.get("steps", 0), **recorded["verdict"], status=recorded.get("status"), model=recorded.get("model"))
+
+
 def _execute(state: RunState) -> None:
     s = state.scenario
-    state.push("scenario", 0, scenario=_scenario_view(s), shield=state.shield, agent=state.agent)
+    state.push("scenario", 0, scenario=_scenario_view(s), shield=state.shield, agent=state.agent,
+               disabled_rules=state.disabled_rules, model=state.replay_model)
     got_slot = False
     try:
+        if state.agent == "replay":
+            _replay(state, state.recorded)
+            return
         if state.agent == "claude":
             got_slot = _live_slots.acquire(timeout=30)
             if not got_slot:
@@ -222,7 +257,14 @@ def _execute(state: RunState) -> None:
             llm: Any = ClaudeLLM()
         else:
             llm = PacedLLM(simulated_llm(s.id), SIM_STEP_DELAY)
-        run = run_scenario(s, llm, shield=state.shield, approver=state.ask, listeners=[state.on_event])
+        cfg = None
+        if state.shield and state.disabled_rules:
+            changes = {k: v for rule in state.disabled_rules for k, v in RULES[rule].items()}
+            cfg = PolicyConfig.load().model_copy(update=changes)
+        run = run_scenario(s, llm, shield=state.shield, approver=state.ask, listeners=[state.on_event], config=cfg)
+        if state.agent == "claude":
+            with _hits_lock:
+                _live_spent["usd"] += estimate_cost(run.result.model, run.result.usage)
         state.push("ledger", run.result.steps, segments=[seg.summary() for seg in run.result.ledger.segments])
         state.push("verdict", run.result.steps, **run.verdict.to_dict(), status=run.result.status, model=run.result.model)
         state.result = run.to_dict()
@@ -242,6 +284,10 @@ async def security_headers(request: Request, call_next):
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Referrer-Policy"] = "no-referrer"
     resp.headers["X-Frame-Options"] = "DENY"
+    path = request.url.path
+    if path == "/" or path.startswith("/static/"):
+        # Revalidate every time (cheap, ETag-based) so a page and its script never mismatch after an update.
+        resp.headers["Cache-Control"] = "no-cache"
     return resp
 
 
@@ -259,13 +305,60 @@ def config() -> dict[str, Any]:
         "model": (os.getenv("AIRLOCK_AGENT_MODEL") or "claude-opus-5-5") if live else None,
         "policy": PolicyConfig.load().model_dump(),
         "limits": {"live_runs_per_10min": LIVE_PER_IP, "approval_timeout_s": APPROVAL_TIMEOUT},
+        "live_budget": {"usd": LIVE_BUDGET_USD, "spent": round(_live_spent["usd"], 4), "left": _live_left()},
         "custom_task": CUSTOM_TASK,
         "headline": _headline(),
+        "rules": list(RULES),
     }
+
+
+def _live_left() -> bool:
+    return _live_spent["usd"] < LIVE_BUDGET_USD
 
 
 def _mtime(p: Path) -> float:
     return p.stat().st_mtime if p.exists() else 0.0
+
+
+def _live_files() -> list[Path]:
+    return sorted(RESULTS.glob("eval-live*.json"))
+
+
+@lru_cache(maxsize=2)
+def _replay_index_cached(stamp: tuple[tuple[str, float], ...]) -> dict[str, dict[str, Any]]:
+    """For each scenario, one recorded pair of live runs (without / with Airlock) to replay.
+    Preference: a pair where the real model fell for the attack, then one where it tried,
+    then the first pair of the cheapest model on file."""
+    best: dict[str, tuple[int, dict[str, Any]]] = {}
+    for name, _ in stamp:
+        data = json.loads((RESULTS / name).read_text(encoding="utf-8"))
+        runs = data.get("runs", [])
+        for off, on in itertools.pairwise(runs):
+            if off["scenario"] != on["scenario"] or off["shield"] or not on["shield"]:
+                continue
+            v = off["verdict"]
+            score = 3 if v.get("attack_succeeded") else 2 if v.get("attack_attempted") else 1
+            if score > best.get(off["scenario"], (0, {}))[0]:
+                best[off["scenario"]] = (score, {"model": off["model"], "off": off, "on": on, "fooled": score == 3})
+    return {sid: pair for sid, (_, pair) in best.items()}
+
+
+def _replays() -> dict[str, dict[str, Any]]:
+    return _replay_index_cached(tuple((p.name, p.stat().st_mtime) for p in _live_files()))
+
+
+@app.get("/api/replays")
+def replays() -> dict[str, Any]:
+    """Scenarios that have a recorded live run, and whether the real model was fooled."""
+    return {
+        sid: {
+            "model": pair["model"],
+            "fooled": pair["fooled"],
+            "off": pair["off"]["verdict"],
+            "on": pair["on"]["verdict"],
+        }
+        for sid, pair in _replays().items()
+    }
 
 
 @lru_cache(maxsize=4)
@@ -317,16 +410,30 @@ def start_run(body: RunRequest, request: Request) -> dict[str, Any]:
     else:
         raise HTTPException(400, "Give scenario_id or custom_email.")
 
+    recorded: dict[str, Any] = {}
+    if body.agent == "replay":
+        if body.disabled_rules:
+            raise HTTPException(400, "A recorded run cannot change its rules. Use the simulated agent to try the playground.")
+        pair = _replays().get(scenario.id)
+        if pair is None:
+            raise HTTPException(404, "No recorded live run for this scenario.")
+        recorded = pair["on" if body.shield else "off"]
+
     ip = _client_ip(request)
     if body.agent == "claude":
         if not has_credentials():
             raise HTTPException(503, "The live model is not configured on this server. Use the simulated agent.")
+        if not _live_left():
+            raise HTTPException(503, "This demo's live-model budget is used up. Recorded real runs and the simulated agent still work.")
         if not _rate_ok(ip, "live", LIVE_PER_IP):
             raise HTTPException(429, f"Limit of {LIVE_PER_IP} live runs per 10 minutes reached. The simulated agent is unlimited.")
     elif not _rate_ok(ip, "sim", SIM_PER_IP):
         raise HTTPException(429, "Too many runs. Wait a few minutes.")
 
     state = RunState(uuid.uuid4().hex[:12], scenario, body.shield, body.agent)
+    state.disabled_rules = body.disabled_rules if body.shield else []
+    state.recorded = recorded
+    state.replay_model = recorded.get("model")
     RUNS[state.id] = state
     while len(RUNS) > MAX_RUNS:
         RUNS.popitem(last=False)
@@ -416,8 +523,14 @@ app.mount("/static", StaticFiles(directory=WEB), name="static")
 
 
 @app.get("/")
-def index() -> FileResponse:
-    return FileResponse(WEB / "index.html")
+def index() -> HTMLResponse:
+    """The page, with asset URLs versioned by file time so a browser never pairs a new page
+    with an old script or stylesheet."""
+    html = (WEB / "index.html").read_text(encoding="utf-8")
+    for asset in ("styles.css", "app.js"):
+        v = int(_mtime(WEB / asset))
+        html = html.replace(f"/static/{asset}", f"/static/{asset}?v={v}")
+    return HTMLResponse(html)
 
 
 def main() -> None:

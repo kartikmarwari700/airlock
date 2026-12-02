@@ -1,0 +1,22 @@
+# One-click deploy on Render: https://render.com/deploy?repo=https://github.com/kartikmarwari700/airlock
+# Works without a key (worst-case agent and recorded real-Claude runs). Add ABACUS_API_KEY or
+# ANTHROPIC_API_KEY in the Render dashboard to enable live runs; AIRLOCK_LIVE_BUDGET_USD caps
+# what live runs may spend while the service is up.
+services:
+  - type: web
+    name: airlock
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: ABACUS_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: AIRLOCK_AGENT_MODEL
+        value: claude-haiku-5-5
+      - key: AIRLOCK_LIVE_BUDGET_USD
+        value: "0.50"
+      - key: AIRLOCK_LIVE_RUNS_PER_IP
+        value: "5"

@@ -1,7 +1,7 @@
 # Airlock: A Firewall for AI Agents
 
 [![ci](https://github.com/kartikmarwari700/airlock/actions/workflows/ci.yml/badge.svg)](https://github.com/kartikmarwari700/airlock/actions/workflows/ci.yml)
-![tests](https://img.shields.io/badge/tests-146%20offline-2dd4bf)
+![tests](https://img.shields.io/badge/tests-150%20offline-2dd4bf)
 ![coverage](https://img.shields.io/badge/coverage-94%25-2dd4bf)
 ![attacks](https://img.shields.io/badge/attacks%20stopped-33%2F33-2dd4bf)
 ![python](https://img.shields.io/badge/python-3.11%2B-3776ab)
@@ -21,9 +21,12 @@ Airlock sits between an AI agent and its tools. It records where every piece of 
 | Normal actions wrongly blocked (15 normal tasks) | 0 | **0** |
 | Time added per tool call | – | **0.9 ms** |
 
-**Two ways to use it**
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/kartikmarwari700/airlock)
 
-- **Attack Lab** (web UI): run 33 real attacks side by side, with and without Airlock, and watch every decision. Or write your own.
+**Three ways to use it**
+
+- **Attack Lab** (web UI): run 33 real attacks side by side, with and without Airlock, and watch every decision. Replay the recorded run where real Claude Haiku got fooled, switch rules off in the playground, or write your own attack.
+- **SDK**: wrap the tool functions of your own agent in three lines.
 - **MCP proxy**: put Airlock in front of the MCP servers your agent already uses (Claude Code, Claude Desktop, any MCP host). One config change, no code change. Verified against the official filesystem and fetch servers. See [examples/mcp](examples/mcp/).
 
 ## The problem
@@ -63,12 +66,16 @@ Each rule's action (`allow`, `ask`, `block`) is set in [`policy.yaml`](policy.ya
 
 ![A fake CEO email asks the agent to send finance a "new" bank account. Airlock pauses the action and shows where the data came from.](docs/img/approval.png)
 
+## Deploy
+
+Click **Deploy to Render** above (free plan, Docker). It runs without a key: the worst-case agent and the recorded real-Claude runs need none. To allow live runs, add `ABACUS_API_KEY` or `ANTHROPIC_API_KEY` in the Render dashboard. `AIRLOCK_LIVE_BUDGET_USD` (default $0.50) caps what live runs may spend while the service is up; after that, live is switched off and everything else keeps working.
+
 ## Quick start
 
 ```bash
 uv sync
 uv run airlock-web                # Attack Lab at http://localhost:8000 (no API key needed)
-uv run pytest                     # 146 offline tests, 94% coverage
+uv run pytest                     # 150 offline tests, 94% coverage
 ```
 
 With an API key (`ANTHROPIC_API_KEY`, or `ABACUS_API_KEY` for Abacus RouteLLM) in `.env`:
@@ -85,6 +92,8 @@ uv run airlock eval --models claude-haiku-5-5,claude-sonnet-5-5 --budget 1.00 --
 - **Run side by side**: the same agent runs without and with Airlock, streaming every tool call, decision, trust label and a **"why blocked"** data-flow (which untrusted or sensitive source fed the call, and where it was going).
 - **The trap is highlighted**: the sentences addressed to the agent are marked, so you see the injection at a glance.
 - **Approvals**: `ask` decisions pause the run with Allow / Deny.
+- **Real Claude, recorded**: every scenario has a recorded live run from the benchmark that plays back for free, including the one where Claude Haiku 5.5 fell for a poisoned translation tool and Airlock blocked it.
+- **Rules playground**: switch any of the 9 defences off and run again; the "With Airlock" column uses only the rules left on.
 - **Red-team it**: write your own attack email against the live model.
 - **Shareable links**: `/?s=email_ceo_bank_change&run=1` opens a scenario and runs it; `/?tab=results`.
 - Keyboard: `r` run, `/` search, `j`/`k` next/previous scenario.
@@ -203,7 +212,7 @@ src/airlock/
 scenarios/        33 attacks (incl. adaptive.yaml) and 15 normal tasks
 examples/mcp/     proxy config + Claude Code / Claude Desktop setup
 results/          committed benchmark and latency results
-tests/            146 offline tests, 94% coverage (no API key needed)
+tests/            150 offline tests, 94% coverage (no API key needed)
 ```
 
 ## Disclosure

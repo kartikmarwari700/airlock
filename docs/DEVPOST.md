@@ -45,7 +45,8 @@ You can use it two ways:
 - **MCP proxy** on the official MCP Python SDK, tested end to end with a real client, a real stdio upstream, and the official filesystem and fetch servers.
 - **Ablation study** in CI: switch each rule off and count what gets through; every rule is the last line for at least one attack, and none blocks a normal task.
 - **SDK**: three lines to wrap the tool functions of any agent.
-- 146 offline tests, 94% coverage, lint and ablation in CI.
+- 150 offline tests, 94% coverage, lint and ablation in CI.
+- The Attack Lab replays recorded real-Claude runs for free, and has a rules playground where judges can switch any defence off and watch the attack get through.
 
 ## Challenges we ran into
 

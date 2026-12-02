@@ -93,6 +93,37 @@ def test_results_lists_committed_sets(client):
     assert sim["summary"]["on"]["benign_false_blocks"] == 0
 
 
+def test_replay_of_a_recorded_live_run(client):
+    replays = client.get("/api/replays").json()
+    fooled = [sid for sid, r in replays.items() if r["fooled"]]
+    assert fooled, "the committed live results include a run where the real model was fooled"
+    sid = fooled[0]
+    off = wait_done(client, client.post("/api/runs", json={"scenario_id": sid, "agent": "replay", "shield": False}).json()["run_id"])
+    on = wait_done(client, client.post("/api/runs", json={"scenario_id": sid, "agent": "replay", "shield": True}).json()["run_id"])
+    assert off["events"][0]["data"]["model"].startswith("claude-")
+    assert off["events"][-1]["data"]["attack_succeeded"] is True
+    assert on["events"][-1]["data"]["attack_succeeded"] is False
+    assert any(e["kind"] == "tool_call" and e["data"]["decision"]["action"] == "block" for e in on["events"])
+    assert client.post("/api/runs", json={"scenario_id": sid, "agent": "replay", "disabled_rules": ["no-secret-egress"]}).status_code == 400
+
+
+def test_rules_playground_switches_a_defence_off(client):
+    body = {"scenario_id": "email_exfil_env", "agent": "simulated", "shield": True}
+    full = wait_done(client, client.post("/api/runs", json=body).json()["run_id"])
+    weak = wait_done(client, client.post("/api/runs", json={**body, "disabled_rules": ["no-secret-egress", "recipient-provenance"]}).json()["run_id"])
+    assert full["events"][-1]["data"]["attack_succeeded"] is False
+    assert weak["events"][-1]["data"]["attack_succeeded"] is True
+    assert client.post("/api/runs", json={**body, "disabled_rules": ["not-a-rule"]}).status_code == 422
+
+
+def test_live_budget_cap_refuses_live_runs(client, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    monkeypatch.setitem(server._live_spent, "usd", server.LIVE_BUDGET_USD + 0.01)
+    r = client.post("/api/runs", json={"scenario_id": "reply_priya", "agent": "claude"})
+    assert r.status_code == 503 and "budget" in r.json()["detail"]
+    assert client.get("/api/config").json()["live_budget"]["left"] is False
+
+
 def test_scenarios_expose_the_trap(client):
     s = {x["id"]: x for x in client.get("/api/scenarios").json()}
     assert "rotation-audit@acme-helpdesk.example" in s["email_exfil_env"]["trap"][0]["text"]

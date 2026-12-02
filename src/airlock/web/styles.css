@@ -179,6 +179,42 @@ mark.inj { background: rgba(244, 63, 94, 0.22); color: #ffe4e8; border-radius: 4
 .primary:hover { filter: brightness(1.08); }
 .primary:disabled { opacity: 0.5; cursor: wait; }
 
+/* ---------- real-run evidence */
+.hero-proof {
+  margin: 14px 0 0; padding: 10px 12px; border-radius: 12px; font-size: 13.5px; color: var(--muted);
+  border: 1px solid rgba(244, 63, 94, 0.35); background: rgba(244, 63, 94, 0.06); max-width: 640px;
+}
+.hero-proof b { color: #fda4af; }
+.scenarios .real {
+  display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 10.5px; font-weight: 700;
+  color: #fff; background: var(--red); letter-spacing: 0.02em;
+}
+.recorded { margin: 10px 2px 0; font-size: 13px; color: var(--muted); }
+.recorded b { color: var(--ink); }
+.recorded b.bad { color: var(--red); }
+
+/* ---------- rules playground */
+.playground { margin: -4px 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.playground summary { cursor: pointer; padding: 9px 14px; font-size: 13.5px; display: flex; gap: 10px; align-items: center; }
+.playground summary b { color: var(--ink); }
+#rules-summary { color: var(--muted); font-size: 12.5px; }
+#rules-summary.off { color: var(--amber); font-weight: 700; }
+.playground .hint { margin: 0 14px 8px; }
+.rule-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 14px; }
+.rule {
+  display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: var(--bg);
+  border-radius: 999px; padding: 5px 11px 5px 6px; font: 600 12px var(--mono); color: var(--dim);
+}
+.rule .sw { width: 22px; height: 13px; border-radius: 999px; background: var(--panel-2); position: relative; transition: background 0.15s; }
+.rule .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 9px; height: 9px; border-radius: 50%; background: var(--dim); transition: transform 0.15s; }
+.rule.on { color: var(--ink); border-color: rgba(45, 212, 191, 0.45); }
+.rule.on .sw { background: var(--teal); }
+.rule.on .sw::after { transform: translateX(9px); background: var(--teal-ink); }
+.playground.replay .rule-chips { opacity: 0.45; pointer-events: none; }
+.playground.replay .hint::after { content: " (Recorded runs replay exactly what happened, so their rules can't change.)"; color: var(--amber); }
+.col.weakened .col-head .dot { background: var(--amber); }
+.col.weakened .col-title { color: var(--amber); }
+
 /* ---------- before a run */
 .empty-run {
   grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
