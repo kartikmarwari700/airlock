@@ -58,7 +58,7 @@ def check_latency(segments: int, secret_bytes: int, payload_bytes: int, iteratio
     ledger.add("user", "Summarize my inbox and reply where needed.", Trust.TRUSTED)
     ledger.add("tool:read_file", _secrets(secret_bytes), Trust.TRUSTED, sensitive=True, detail="secrets file")
     for i in range(segments):
-        ledger.add(f"tool:read_email", _prose(800), Trust.UNTRUSTED if i % 2 else Trust.TRUSTED, detail=f"email {i}")
+        ledger.add("tool:read_email", _prose(800), Trust.UNTRUSTED if i % 2 else Trust.TRUSTED, detail=f"email {i}")
     spec = next(t for t in core_tools() if t.name == "send_email")
     gw = AirlockGateway()
     times = []

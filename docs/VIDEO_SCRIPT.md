@@ -50,8 +50,8 @@ is now a scenario and a fix. Airlock tracks how much of each secret has left, ac
 ### 2:15 to 2:40 · Numbers
 **Show:** the **Results** tab.
 
-**Say:** "Across 31 attacks, through email, web pages, files and poisoned tools, attacks
-that worked went from 31 to zero, with zero normal actions blocked, at under a millisecond
+**Say:** "Across 33 attacks, through email, web pages, files and poisoned tools, attacks
+that worked went from 33 to zero, with zero normal actions blocked, at under a millisecond
 per tool call. Every number comes from a deterministic judge that checks what actually went
 out. No LLM grading."
 

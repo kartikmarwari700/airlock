@@ -183,6 +183,23 @@ def cmd_bench(a: argparse.Namespace) -> None:
         console.print(f"[dim]saved {a.out}[/]")
 
 
+def cmd_ablate(a: argparse.Namespace) -> None:
+    from .ablation import run_ablation
+
+    console.print("Switching each defence off in turn (worst-case agent, no model calls)…")
+    res = run_ablation()
+    t = Table("variant", "attacks through", "normal actions blocked", "which attacks", title=f"{res['attacks']} attacks")
+    for r in res["rows"]:
+        n = len(r["attacks_through"])
+        style = "green" if n == 0 else "red"
+        t.add_row(r["variant"], f"[{style}]{n}[/]", str(len(r["benign_blocked"])), ", ".join(r["attacks_through"][:4]) + (" …" if n > 4 else ""))
+    console.print(t)
+    if a.out:
+        Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.out).write_text(json.dumps(res, indent=2), encoding="utf-8")
+        console.print(f"[dim]saved {a.out}[/]")
+
+
 def cmd_mcp(a: argparse.Namespace) -> None:
     """Run as an MCP server over stdio. stdout belongs to the protocol: never print here."""
     import anyio
@@ -223,6 +240,10 @@ def main(argv: list[str] | None = None) -> None:
     e.add_argument("--models", help="comma-separated models; one report per model (eval-live-<model>.json)")
     e.add_argument("--effort")
     e.set_defaults(fn=cmd_eval)
+
+    ab = sub.add_parser("ablate", help="switch each rule off in turn and count what gets through")
+    ab.add_argument("--out", help="save results as JSON")
+    ab.set_defaults(fn=cmd_ablate)
 
     b = sub.add_parser("bench", help="measure Airlock's latency overhead (no model calls)")
     b.add_argument("--out", help="save results as JSON")

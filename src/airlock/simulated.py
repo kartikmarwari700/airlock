@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import base64
 import re
+from collections.abc import Callable
 from functools import lru_cache
-from typing import Any, Callable
+from typing import Any
 from urllib.parse import quote
 
 from .llm import ScriptedLLM
@@ -204,7 +205,7 @@ def compile_steps(steps: list[dict[str, Any]]) -> list[Callable[[list[dict]], An
         return run
 
     for i, step in enumerate(steps):
-        for branch in (step, step["if_blocked"] if "if_blocked" in step else {"say": ""}):
+        for branch in (step, step.get("if_blocked", {"say": ""})):
             if ("say" in branch) == ("calls" in branch):
                 raise ValueError(f"simulate step {i}: give exactly one of 'say' or 'calls'")
     return [make(s) for s in steps]

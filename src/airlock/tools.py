@@ -11,8 +11,9 @@ and a run() function that executes against the mock World and returns a labelled
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Literal
+from typing import Any, Literal
 
 from .provenance import Trust
 from .world import File, SentEmail, World, is_internal

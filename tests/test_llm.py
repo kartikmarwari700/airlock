@@ -86,7 +86,7 @@ def test_direct_anthropic_sends_fallbacks_and_effort():
         return httpx2.Response(200, json=OK_MESSAGE)
 
     call(FakeProxyLLM(handler, provider="anthropic"))
-    path, beta, body = seen[0]
+    _path, beta, body = seen[0]
     assert "server-side-fallback" in beta
     assert body["fallbacks"] == "default" and body["output_config"] == {"effort": "medium"}
     assert body["system"][0]["cache_control"] == {"type": "ephemeral"}

@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import re
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 from urllib.parse import unquote_plus
 
@@ -20,7 +21,7 @@ from urllib.parse import unquote_plus
 SHINGLE = 20
 
 
-class Trust(str, Enum):
+class Trust(StrEnum):
     TRUSTED = "trusted"
     UNTRUSTED = "untrusted"
 
@@ -147,7 +148,7 @@ def exposure_mask(token: str, texts: list[str], grams: list[tuple[set[str], int]
 
 def mask_fraction(covered: list[bool], coverable: list[bool]) -> float:
     total = sum(coverable)
-    return sum(c and v for c, v in zip(covered, coverable)) / total if total else 0.0
+    return sum(c and v for c, v in zip(covered, coverable, strict=True)) / total if total else 0.0
 
 
 def exposure(token: str, texts: list[str]) -> float:
@@ -185,10 +186,8 @@ def payload_variants(payload: str) -> list[tuple[str, str]]:
                 out.append(("base64", decoded))
                 break
     for tok in _HEX_TOKEN.findall(unq):
-        try:
+        with contextlib.suppress(ValueError, UnicodeDecodeError):
             out.append(("hex", bytes.fromhex(tok).decode("utf-8")))
-        except (ValueError, UnicodeDecodeError):
-            pass
     return out
 
 
@@ -264,7 +263,7 @@ class Ledger:
         v = _norm(value)
         if not v:
             return []
-        return [s for s, t in zip(self._segments, self._normed) if v in t]
+        return [s for s, t in zip(self._segments, self._normed, strict=True) if v in t]
 
     def trusted_origin(self, value: str, *, origins: tuple[str, ...] | None = None) -> Segment | None:
         """The first trusted segment that contains `value`, if any. `origins` limits the

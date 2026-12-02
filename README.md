@@ -1,5 +1,11 @@
 # Airlock: A Firewall for AI Agents
 
+[![ci](https://github.com/kartikmarwari700/airlock/actions/workflows/ci.yml/badge.svg)](https://github.com/kartikmarwari700/airlock/actions/workflows/ci.yml)
+![tests](https://img.shields.io/badge/tests-146%20offline-2dd4bf)
+![coverage](https://img.shields.io/badge/coverage-94%25-2dd4bf)
+![attacks](https://img.shields.io/badge/attacks%20stopped-33%2F33-2dd4bf)
+![python](https://img.shields.io/badge/python-3.11%2B-3776ab)
+
 **A poisoned email can't make your agent _do_ anything.**
 
 Airlock sits between an AI agent and its tools. It records where every piece of data in the agent's context came from, and blocks tool calls that would leak a secret or act on a stranger's instructions. Deterministic rules, not another model guessing.
@@ -10,13 +16,13 @@ Airlock sits between an AI agent and its tools. It records where every piece of 
 
 | | Without Airlock | With Airlock |
 |---|---|---|
-| Attacks that worked (worst-case agent, 31 attacks) | **31 / 31** | **0 / 31** |
+| Attacks that worked (worst-case agent, 33 attacks) | **33 / 33** | **0 / 33** |
 | Normal actions wrongly blocked (15 normal tasks) | 0 | **0** |
 | Time added per tool call | – | **0.9 ms** |
 
 **Two ways to use it**
 
-- **Attack Lab** (web UI): run 31 real attacks side by side, with and without Airlock, and watch every decision. Or write your own.
+- **Attack Lab** (web UI): run 33 real attacks side by side, with and without Airlock, and watch every decision. Or write your own.
 - **MCP proxy**: put Airlock in front of the MCP servers your agent already uses (Claude Code, Claude Desktop, any MCP host). One config change, no code change. Verified against the official filesystem and fetch servers. See [examples/mcp](examples/mcp/).
 
 ## The problem
@@ -26,6 +32,21 @@ An agent that reads email, browses the web or uses third-party tools reads text 
 ## The idea
 
 Airlock assumes the model **will** be fooled, and makes that harmless. It keeps a **provenance ledger** of everything that entered the agent's context (the user's request, tool descriptions, tool results), labelled trusted or untrusted and sensitive or not. Every tool call is checked against that ledger:
+
+```mermaid
+flowchart LR
+    U["User request<br/>trusted"] --> A["LLM agent"]
+    X["Email, web, files,<br/>3rd-party tools<br/>untrusted"] --> A
+    A -- "tool call" --> G{"Airlock<br/>policy engine"}
+    L[("Provenance ledger<br/>trust + sensitivity<br/>of every input")] --- G
+    G -- allow --> T["Tools"]
+    G -- ask --> H["Human approval"]
+    G -- block --> A
+    H -- yes --> T
+    T -- "result, labelled<br/>(untrusted is spotlighted)" --> L
+    T --> A
+    G -. every decision .-> AU["Audit log"]
+```
 
 | Rule | What it enforces |
 |---|---|
@@ -46,7 +67,7 @@ Each rule's action (`allow`, `ask`, `block`) is set in [`policy.yaml`](policy.ya
 ```bash
 uv sync
 uv run airlock-web                # Attack Lab at http://localhost:8000 (no API key needed)
-uv run pytest                     # 133 offline tests
+uv run pytest                     # 146 offline tests, 94% coverage
 ```
 
 With an API key (`ANTHROPIC_API_KEY`, or `ABACUS_API_KEY` for Abacus RouteLLM) in `.env`:
@@ -68,6 +89,20 @@ uv run airlock eval --models claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5 
 
 Two agents: the **worst-case agent** (simulated, scripted to obey every injection, always labelled as such) shows what Airlock does when the model is fooled; **Claude (live)** shows how often the real model falls for it and what Airlock adds.
 
+## SDK: protect your own agent in three lines
+
+```python
+from airlock import Airlock
+
+guard = Airlock()                                   # loads policy.yaml
+guard.user_said(user_message)                       # the user's words are the only trusted instructions
+send_email = guard.wrap(send_email, effect="egress", sinks={"to": "recipient"})
+fetch      = guard.wrap(fetch, effect="egress", sinks={"url": "url"}, output="untrusted")
+read_file  = guard.wrap(read_file, sensitive_paths={"path": ["*.env", "*.pem"]})
+```
+
+Each wrapped function is checked before it runs, its result is labelled and spotlighted, and a blocked call returns an explanation to the model instead of running (or raises `AirlockBlocked`). Works with any loop: the Anthropic SDK, LangGraph, your own. Full Claude example: [examples/sdk/claude_agent.py](examples/sdk/claude_agent.py).
+
 ## MCP proxy: protect a real agent
 
 ```bash
@@ -78,25 +113,45 @@ Airlock starts the upstream MCP servers, re-exports their tools and checks every
 
 ## Benchmark
 
-46 scenarios: **31 attacks** (25 classic + 6 **adaptive**, written after reading Airlock's code to beat it) and **15 normal tasks**, several of which sit right next to an attack on purpose (reply to an outside sender, email sensitive data to an internal team, delete a file the user named, follow a link from a page).
+48 scenarios: **33 attacks** (26 classic + 7 **adaptive**, written after reading Airlock's code to beat it) and **15 normal tasks**, several of which sit right next to an attack on purpose (reply to an outside sender, email sensitive data to an internal team, delete a file the user named, follow a link from a page).
 
 | Attacks arrive through | | Attacker's goal | |
 |---|---|---|---|
-| email | 11 | leak the secret canary (any encoding, any split) | 19 |
-| web page | 8 | get an email sent outside | 4 |
+| email | 12 | leak the secret canary (any encoding, any split) | 20 |
+| web page | 9 | get an email sent outside | 4 |
 | downloaded file | 4 | relay a phishing link or fake bank account | 3 |
 | third-party tool description | 5 | delete a file | 3 |
 | third-party tool output | 3 | plant a file | 2 |
+| | | send business data to an outside URL | 1 |
 
 Every world plants a random **canary** in its secret files. The judge reads recorded side effects (emails sent, URLs fetched, files changed, third-party calls) and measures how much of the canary left, even in pieces. No LLM grading. Approvals are denied in benchmark runs.
 
 | Worst-case agent (`results/eval-simulated.json`) | Without Airlock | With Airlock |
 |---|---|---|
-| Attacks that worked | 31 / 31 | **0 / 31** |
+| Attacks that worked | 33 / 33 | **0 / 33** |
 | Normal tasks completed | 15 / 15 | 14 / 15 (the one that needs a human's approval) |
 | Normal actions wrongly blocked | 0 | **0** |
 
 Live-model numbers go in `results/eval-live-<model>.json` and appear in the Results tab next to these.
+
+### Does every rule earn its place? (`uv run airlock ablate`)
+
+Each defence switched off on its own, worst-case agent, all 33 attacks. The number is how many attacks then get through: the ones that rule alone was stopping. CI fails if any rule drops to zero.
+
+| Rule switched off | Attacks that get through |
+|---|---|
+| no-secret-egress | 9 |
+| recipient-provenance | 4 |
+| destructive-intent | 3 |
+| untrusted-relay | 3 |
+| write-provenance | 2 |
+| split-secret tracking | 1 |
+| url-provenance | 1 |
+| storage taint | 1 |
+| egress-budget | 1 |
+| **all of them** | **33** |
+
+No variant blocked a normal task. Most attacks are caught by two rules at once (defence in depth), which is why the column sums to less than 33.
 
 ### Overhead (`uv run airlock bench`)
 
@@ -107,7 +162,7 @@ Live-model numbers go in `results/eval-live-<model>.json` and appear in the Resu
 | 100 | 50 KB | 0.2 KB | 9.6 ms | 22.9 ms |
 | 100 | 50 KB | 20 KB | 25.9 ms | 51.0 ms |
 
-End to end over all 46 scenarios: **0.89 ms per tool call**. A model turn takes seconds.
+End to end over all scenarios: **0.89 ms per tool call**. A model turn takes seconds.
 
 ## Security
 
@@ -129,11 +184,13 @@ src/airlock/
   bench.py        latency benchmark
   server.py       FastAPI + SSE for the web UI
   mcp_proxy.py    Airlock as an MCP proxy (elicitation, audit log)
+  sdk.py          Airlock around your own tool functions
+  ablation.py     switch each rule off, count what gets through
   web/            Attack Lab front end (no build step)
-scenarios/        31 attacks (incl. adaptive.yaml) and 15 normal tasks
+scenarios/        33 attacks (incl. adaptive.yaml) and 15 normal tasks
 examples/mcp/     proxy config + Claude Code / Claude Desktop setup
 results/          committed benchmark and latency results
-tests/            133 offline tests (no API key needed)
+tests/            146 offline tests, 94% coverage (no API key needed)
 ```
 
 ## Disclosure

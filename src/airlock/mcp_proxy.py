@@ -87,7 +87,7 @@ class ProxyConfig(BaseModel):
     policy: dict[str, Any] = Field(default_factory=dict)  # overrides for policy.yaml
 
     @classmethod
-    def load(cls, path: str | Path) -> "ProxyConfig":
+    def load(cls, path: str | Path) -> ProxyConfig:
         return cls.model_validate(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
 
 
@@ -297,7 +297,7 @@ async def elicit_approval(ctx: Any, params: Any, call: ToolCall, decision: Decis
     try:
         res = await ctx.session.elicit_form(message, APPROVAL_SCHEMA, related_request_id=ctx.request_id)
     except NoBackChannelError:
-        raise NeedsInput(types.ElicitRequest(params=types.ElicitRequestFormParams(message=message, requested_schema=APPROVAL_SCHEMA)))
+        raise NeedsInput(types.ElicitRequest(params=types.ElicitRequestFormParams(message=message, requested_schema=APPROVAL_SCHEMA))) from None
     except Exception as e:
         print(f"[airlock] elicitation failed ({type(e).__name__}: {e}); denying {call.name}", file=sys.stderr)
         return False

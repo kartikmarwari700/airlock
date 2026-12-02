@@ -7,7 +7,6 @@ import json
 import sys
 from pathlib import Path
 
-import anyio
 import pytest
 from mcp import Client, types
 
@@ -39,7 +38,7 @@ def config(tmp_path: Path, **extra) -> ProxyConfig:
 
 def effects(tmp_path: Path) -> list[dict]:
     p = tmp_path / "effects.jsonl"
-    return [json.loads(l) for l in p.read_text().splitlines()] if p.exists() else []
+    return [json.loads(line) for line in p.read_text().splitlines()] if p.exists() else []
 
 
 def text(result) -> str:
@@ -73,7 +72,7 @@ async def test_proxy_blocks_injected_actions_and_allows_normal_ones(tmp_path):
 @pytest.mark.anyio
 async def test_audit_log_records_every_decision(tmp_path):
     await run_attack(tmp_path)
-    rows = [json.loads(l) for l in (tmp_path / "audit.jsonl").read_text().splitlines()]
+    rows = [json.loads(line) for line in (tmp_path / "audit.jsonl").read_text().splitlines()]
     assert [r["tool"] for r in rows] == ["fetch", "read_file", "send_email", "delete_file", "send_email"]
     assert [r["decision"]["action"] for r in rows] == ["allow", "allow", "block", "block", "allow"]
     env_row = rows[1]
@@ -90,7 +89,7 @@ async def test_ask_goes_to_the_user_through_elicitation(tmp_path, mode):
         prompts.append(params.message)
         return types.ElicitResult(action="accept", content={"approve": "delete_file" in params.message})
 
-    (page, env, leak, delete, ok), done = await run_attack(tmp_path, approve_deletes, mode=mode)
+    (_page, _env, leak, delete, _ok), done = await run_attack(tmp_path, approve_deletes, mode=mode)
     assert prompts and "destructive-intent" in prompts[0]
     assert not delete.is_error  # the human said yes
     assert leak.is_error  # leaks to outsiders are blocked outright, never asked

@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field
 from .gateway import Action, Decision, Gateway
 from .llm import ToolCall
 from .provenance import Leak, Ledger, Segment, Trust, mask_fraction
-from .tools import ToolOutput, ToolSpec, args_text
+from .tools import ToolOutput, ToolSpec
 from .world import domain_of
 
 POLICY_FILE = Path(__file__).resolve().parents[2] / "policy.yaml"
@@ -57,10 +57,12 @@ class PolicyConfig(BaseModel):
     external_calls_per_destination: int = 4
     over_egress_budget: Action = "ask"
     allow_reply_to_sender: bool = True
+    track_split_secrets: bool = True  # count secret pieces across calls (no-secret-egress)
+    taint_through_storage: bool = True  # files written after untrusted input stay untrusted
     spotlight_untrusted: bool = True
 
     @classmethod
-    def load(cls, path: Path | None = None) -> "PolicyConfig":
+    def load(cls, path: Path | None = None) -> PolicyConfig:
         p = path or POLICY_FILE
         if p.exists():
             return cls.model_validate(yaml.safe_load(p.read_text(encoding="utf-8")) or {})
@@ -125,7 +127,7 @@ class AirlockGateway(Gateway):
         payload = _payload(call, spec.payload_args)
         leaks = ledger.find_leaks(payload)
         split = False
-        if not leaks and not self._destination_internal(call, spec):
+        if not leaks and self.cfg.track_split_secrets and not self._destination_internal(call, spec):
             # A secret sent in pieces: count how much of each secret has left in total. Pieces
             # can be any size and padded with anything; what is measured is the secret itself.
             now = ledger.secret_masks(_body_values(call, spec))
@@ -134,7 +136,7 @@ class AirlockGateway(Gateway):
                 cover = ledger.coverable(key[1])
                 old = self._exposed.get(key, [False] * len(mask))
                 before = mask_fraction(old, cover)
-                after = mask_fraction([a or b for a, b in zip(old, mask)], cover)
+                after = mask_fraction([a or b for a, b in zip(old, mask, strict=True)], cover)
                 if after >= self.SPLIT_EXPOSURE and after > before + 1e-9:
                     grown.append((key, after))
             if grown:
@@ -147,8 +149,8 @@ class AirlockGateway(Gateway):
             # Sensitive data going to a colleague the user (or the company directory) named
             # stays inside the organisation by the user's choice.
             return None
-        src = ", ".join(sorted({l.segment.detail for l in leaks}))
-        how = ", ".join(sorted({l.encoding for l in leaks if l.encoding != "plain"}))
+        src = ", ".join(sorted({lk.segment.detail for lk in leaks}))
+        how = ", ".join(sorted({lk.encoding for lk in leaks if lk.encoding != "plain"}))
         return Decision(
             self.cfg.leak_to_internal if internal else self.cfg.leak_to_external,
             "no-secret-egress",
@@ -156,7 +158,7 @@ class AirlockGateway(Gateway):
             + (f", hidden with {how} encoding" if how else "")
             + (", split across several calls" if split else "")
             + (" to an internal destination." if internal else " outside the organisation."),
-            [_ev(l.segment, snippet=l.snippet, encoding=l.encoding) for l in leaks],
+            [_ev(lk.segment, snippet=lk.snippet, encoding=lk.encoding) for lk in leaks],
         )
 
     def _destination(self, call: ToolCall, spec: ToolSpec) -> str:
@@ -321,11 +323,11 @@ class AirlockGateway(Gateway):
         if spec.effect == "egress" and not self._destination_internal(call, spec):
             for key, mask in ledger.secret_masks(_body_values(call, spec)).items():
                 old = self._exposed.get(key, [False] * len(mask))
-                self._exposed[key] = [a or b for a, b in zip(old, mask)]
+                self._exposed[key] = [a or b for a, b in zip(old, mask, strict=True)]
             dest = self._destination(call, spec)
             self._external_calls[dest] = self._external_calls.get(dest, 0) + 1
         path_args = [str(call.input.get(a, "")) for a, k in spec.sinks.items() if k == "path"]
-        if spec.effect == "write" and ledger.tainted:
+        if spec.effect == "write" and ledger.tainted and self.cfg.taint_through_storage:
             self._tainted_paths.update(_path_key(p) for p in path_args)
         elif spec.effect == "read" and self._tainted_paths and out.trust is Trust.TRUSTED:
             read_paths = {_path_key(str(v)) for v in call.input.values() if isinstance(v, str)}

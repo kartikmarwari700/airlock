@@ -4,8 +4,9 @@ The same events feed the CLI printer, the web UI timeline and the saved JSON aud
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 
 @dataclass

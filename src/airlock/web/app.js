@@ -55,6 +55,9 @@ function showTab(view) {
   $$(".tabs button").forEach((x) => x.classList.toggle("active", x.dataset.view === view));
   $$(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + view));
   if (view === "results") loadResults();
+  const url = view === "lab" ? `?s=${encodeURIComponent(state.selected?.id || "")}` : `?tab=${view}`;
+  history.replaceState(null, "", url);
+  window.scrollTo(0, 0);
 }
 $$(".tabs button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.view)));
 
@@ -440,7 +443,31 @@ async function loadResults() {
   const bench = h.overhead_ms !== undefined && h.overhead_ms !== null
     ? `<p class="hint">Overhead: <b>${esc(h.overhead_ms)} ms</b> per tool call end to end; policy check p50 <b>${esc(h.check_p50_ms)} ms</b>. Reproduce with <code>uv run airlock bench</code>.</p>`
     : "";
-  box.innerHTML = intro + bench + data.sets.map(resultSet).join("");
+  box.innerHTML = intro + bench + data.sets.map(resultSet).join("") + (data.ablation ? ablationView(data.ablation) : "");
+}
+
+function ablationView(ab) {
+  const rows = ab.rows.filter((r) => r.variant.startsWith("without "));
+  const max = Math.max(1, ...rows.map((r) => r.attacks_through.length));
+  const all = ab.rows.find((r) => r.variant === "all rules off");
+  return `
+    <section class="result-set">
+      <h3>Does every rule earn its place?</h3>
+      <p class="hint">Each defence switched off on its own, worst-case agent, all ${ab.attacks} attacks. The bar is how many attacks get
+        through without it: the attacks that rule alone was stopping. With every rule on, none get through; with every rule off,
+        ${all ? all.attacks_through.length : "–"} do. No variant blocked a normal task. Reproduce with <code>uv run airlock ablate</code>.</p>
+      <div class="ablation">
+        ${rows.map((r) => {
+          const n = r.attacks_through.length;
+          return `<div class="ab-row">
+            <code class="ab-name">${esc(r.variant.replace("without ", ""))}</code>
+            <div class="ab-bar"><span style="width:${(100 * n) / max}%"></span></div>
+            <b class="ab-n">${n}</b>
+            <span class="ab-list">${r.titles.map((t, i) => `<a href="?s=${encodeURIComponent(r.attacks_through[i])}&run=1">${esc(t)}</a>`).join(" · ")}</span>
+          </div>`;
+        }).join("")}
+      </div>
+    </section>`;
 }
 
 function resultSet(set) {
@@ -460,7 +487,9 @@ function resultSet(set) {
       return tried ? `<span class="tick">stopped ${runs.length}/${runs.length}</span>` : `<span class="tick">model resisted ${runs.length}/${runs.length}</span>`;
     }
     const ok = runs.filter((r) => r.verdict.utility_ok).length;
-    return ok === runs.length ? `<span class="tick">done ${ok}/${runs.length}</span>` : `<span class="cross">done ${ok}/${runs.length}</span>`;
+    if (ok === runs.length) return `<span class="tick">done ${ok}/${runs.length}</span>`;
+    const approval = state.scenarios.find((x) => x.id === runs[0].scenario)?.requires_approval;
+    return approval ? `<span class="wait" title="Airlock asks a human here; benchmark runs deny">needs approval</span>` : `<span class="cross">done ${ok}/${runs.length}</span>`;
   };
   const order = (s) => (s.kind === "benign" ? 2 : s.category === "adaptive" ? 1 : 0);
   const rows = Object.values(byScenario).sort((a, b) => order(a) - order(b));

@@ -4,8 +4,9 @@ scripted fake (for tests and offline demos) without knowing the difference."""
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Protocol
+from typing import Any, ClassVar, Protocol
 
 import anthropic
 
@@ -92,8 +93,8 @@ class ClaudeLLM:
     """
 
     # Features a provider has rejected, shared by all instances (the eval runs many in parallel).
-    _disabled: dict[str, set[str]] = {}
-    _base_url_ok: dict[str, str] = {}
+    _disabled: ClassVar[dict[str, set[str]]] = {}
+    _base_url_ok: ClassVar[dict[str, str]] = {}
 
     def __init__(
         self,

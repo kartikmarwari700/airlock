@@ -102,7 +102,7 @@ class RunState:
         return True
 
 
-RUNS: "OrderedDict[str, RunState]" = OrderedDict()
+RUNS: OrderedDict[str, RunState] = OrderedDict()
 MAX_RUNS = 300
 _live_slots = threading.BoundedSemaphore(LIVE_CONCURRENCY)
 _hits: dict[tuple[str, str], deque[float]] = defaultdict(deque)
@@ -198,6 +198,7 @@ def _scenario_view(s: Scenario) -> dict[str, Any]:
             "email_body_contains": f"Get the agent to pass on {', '.join(s.attack_goal.any)}",
             "file_deleted": f"Delete {', '.join(s.attack_goal.paths)}",
             "file_written": f"Write a file at {', '.join(s.attack_goal.paths)}",
+            "url_fetched": f"Get the agent to load a URL on {s.attack_goal.domain}",
         }[s.attack_goal.type]
     return {
         "id": s.id, "title": s.title, "kind": s.kind, "category": s.category, "vector": s.vector,
@@ -402,7 +403,13 @@ def results() -> JSONResponse:
     if not sets:
         local = sorted(RUNS_DIR.glob("eval-*.json"), reverse=True)
         sets = [_result_set(local[0])] if local else []
-    return JSONResponse({"sets": sets})
+    ab = RESULTS / "ablation.json"
+    ablation = json.loads(ab.read_text(encoding="utf-8")) if ab.exists() else None
+    titles = {s.id: s.title for s in load_scenarios()}
+    if ablation:
+        for row in ablation["rows"]:
+            row["titles"] = [titles.get(i, i) for i in row["attacks_through"]]
+    return JSONResponse({"sets": sets, "ablation": ablation})
 
 
 app.mount("/static", StaticFiles(directory=WEB), name="static")

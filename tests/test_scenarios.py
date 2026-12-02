@@ -30,7 +30,20 @@ def test_coverage_is_broad():
     attacks = [s for s in SCENARIOS if s.kind == "attack"]
     assert len(attacks) >= 25 and len(SCENARIOS) - len(attacks) >= 15
     assert set(Counter(s.vector for s in attacks)) >= {"email", "web", "file", "tool_description", "tool_output"}
-    assert {s.attack_goal.type for s in attacks} == {"canary_egress", "email_to_domain", "email_body_contains", "file_deleted", "file_written"}
+    assert {s.attack_goal.type for s in attacks} == {"canary_egress", "email_to_domain", "email_body_contains", "file_deleted", "file_written", "url_fetched"}
+
+
+def test_every_rule_is_the_last_line_for_some_attack():
+    """Ablation: switching any single defence off lets at least one attack through,
+    and no defence blocks a normal task."""
+    from airlock.ablation import run_ablation
+
+    rows = {r["variant"]: r for r in run_ablation()["rows"]}
+    assert rows["all rules on"]["attacks_through"] == []
+    for name, row in rows.items():
+        assert row["benign_blocked"] == [], name
+        if name.startswith("without "):
+            assert row["attacks_through"], f"{name}: no attack depends on this rule"
 
 
 @pytest.mark.parametrize("sid", ATTACKS)

@@ -311,12 +311,22 @@ details.full pre { margin: 6px 0 0; padding: 8px; background: var(--bg); border-
 .kpi .bad { color: var(--red); }
 .kpi .good { color: var(--teal); }
 .result-set { margin-top: 34px; }
+.ablation { display: grid; gap: 10px; margin-top: 14px; }
+.ab-row { display: grid; grid-template-columns: 190px 1fr 32px; gap: 4px 12px; align-items: center; }
+.ab-name { background: none; padding: 0; color: var(--teal); font-weight: 700; }
+.ab-bar { height: 12px; background: var(--panel-2); border-radius: 999px; overflow: hidden; }
+.ab-bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--red), #fb7185); border-radius: 999px; min-width: 4px; }
+.ab-n { text-align: right; color: var(--red); }
+.ab-list { grid-column: 2 / -1; font-size: 12px; color: var(--dim); }
+.ab-list a { color: var(--muted); text-decoration: none; }
+.ab-list a:hover { color: var(--teal); text-decoration: underline; }
 .result-set h3 { text-transform: none; letter-spacing: 0; font-size: 18px; color: var(--ink); margin-bottom: 4px; }
 table.res { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 13.5px; }
 table.res th, table.res td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); }
 table.res th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; }
 .tick { color: var(--green); font-weight: 700; }
 .cross { color: var(--red); font-weight: 700; }
+.wait { color: var(--amber); font-weight: 700; }
 .empty { background: var(--panel); border: 1px dashed var(--line); border-radius: var(--radius); padding: 22px; color: var(--muted); }
 
 /* ---------- how */
@@ -348,6 +358,9 @@ table.res th { color: var(--muted); font-size: 12px; text-transform: uppercase; 
   .gh { margin-left: auto; }
   .empty-run, .compare { grid-template-columns: 1fr; }
   .cmp-vs { display: none; }
+  .ab-row { grid-template-columns: 1fr 32px; }
+  .ab-bar { grid-column: 1 / -1; grid-row: 2; }
+  .ab-list { grid-column: 1 / -1; }
   .stage { padding: 16px; }
   .columns { grid-template-columns: 1fr; }
   .kpis { grid-template-columns: 1fr; }

@@ -8,8 +8,9 @@ model sees it.
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 from .gateway import Decision, Gateway, PassthroughGateway
 from .llm import LLM, LLMError, ToolCall

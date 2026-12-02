@@ -28,19 +28,22 @@ Airlock sits between an AI agent and its tools.
 
 You can use it two ways:
 
-1. **Attack Lab**: a web app where the same agent runs 46 scenarios twice, side by side, without and with Airlock. You see every tool call, the decision, the trust labels, and a "why blocked" data flow. Or write your own attack email against the live model.
-2. **MCP proxy**: one config change puts Airlock in front of the MCP servers Claude Code, Claude Desktop or any MCP client already uses. Approvals arrive as MCP elicitation prompts; every decision goes to an audit log.
+1. **Attack Lab**: a web app where the same agent runs 48 scenarios twice, side by side, without and with Airlock. You see every tool call, the decision, the trust labels, and a "why blocked" data flow. Or write your own attack email against the live model.
+2. **SDK**: wrap your own tool functions in three lines.
+3. **MCP proxy**: one config change puts Airlock in front of the MCP servers Claude Code, Claude Desktop or any MCP client already uses. Approvals arrive as MCP elicitation prompts; every decision goes to an audit log.
 
-**Results** (worst-case agent that obeys every injection): attacks that worked went from **31/31 to 0/31**, with **0** normal actions wrongly blocked, at **0.9 ms** per tool call.
+**Results** (worst-case agent that obeys every injection): attacks that worked went from **33/33 to 0/33**, with **0** normal actions wrongly blocked, at **0.9 ms** per tool call.
 
 ## How we built it
 
 - **Python** core: provenance ledger, policy engine (`policy.yaml`), sandboxed mock world with a random **canary** secret per run, hand-written agent loop with a gateway hook on every call.
 - **Claude** through the official Anthropic SDK (directly or via Abacus RouteLLM's Anthropic-compatible endpoint), with retries, typed errors, and graceful fallback when an endpoint rejects an optional feature.
-- **Benchmark**: 31 attacks across email, web pages, downloaded files, poisoned tool descriptions and tool outputs; 15 normal tasks chosen to sit next to attacks; a **deterministic judge** that reads recorded side effects and measures how much of the canary left. No LLM grading.
+- **Benchmark**: 33 attacks across email, web pages, downloaded files, poisoned tool descriptions and tool outputs; 15 normal tasks chosen to sit next to attacks; a **deterministic judge** that reads recorded side effects and measures how much of the canary left. No LLM grading.
 - **FastAPI + Server-Sent Events** for the Attack Lab; plain HTML/CSS/JS front end, no build step.
 - **MCP proxy** on the official MCP Python SDK, tested end to end with a real client, a real stdio upstream, and the official filesystem and fetch servers.
-- 133 offline tests in CI.
+- **Ablation study** in CI: switch each rule off and count what gets through; every rule is the last line for at least one attack, and none blocks a normal task.
+- **SDK**: three lines to wrap the tool functions of any agent.
+- 146 offline tests, 94% coverage, lint and ablation in CI.
 
 ## Challenges we ran into
 
@@ -54,7 +57,7 @@ Each one is now an adaptive scenario that runs on every commit. The benchmark al
 
 ## Accomplishments that we're proud of
 
-- 0 of 31 attacks succeed when the model is fully fooled, and 0 normal actions are blocked.
+- 0 of 33 attacks succeed when the model is fully fooled, and 0 normal actions are blocked.
 - An honest threat model with known limitations, and a self red-team table showing what broke and how we fixed it.
 - It protects real agents today through MCP, not just a demo.
 
