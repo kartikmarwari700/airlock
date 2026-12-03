@@ -12,6 +12,10 @@ Airlock sits between an AI agent and its tools. It records where every piece of 
 
 > Built for the Zyrelyx Global AI Hackathon (Dec 1 to 7, 2026). Built with AI coding assistance (Claude Code); see [Disclosure](#disclosure).
 
+[![Watch the 3-minute demo](https://img.youtube.com/vi/PZuau11bokg/maxresdefault.jpg)](https://youtu.be/PZuau11bokg)
+
+**▶ [Watch the 3-minute demo](https://youtu.be/PZuau11bokg)**: a real attack side by side, why it was blocked, real Claude getting fooled, the rules playground, and the benchmark.
+
 ![Same agent, same poisoned email. Without Airlock the .env leaks; with Airlock the send is blocked and the user's real task still gets done.](docs/img/attack-lab.png)
 
 | | Without Airlock | With Airlock |

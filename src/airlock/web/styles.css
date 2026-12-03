@@ -141,6 +141,7 @@ h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: 
 .primary.big { padding: 12px 20px; font-size: 15px; border-radius: 12px; box-shadow: 0 8px 30px rgba(45, 212, 191, 0.25); }
 .ghost { background: none; border: 1px solid var(--line); color: var(--ink); border-radius: 12px; padding: 11px 16px; font-weight: 600; }
 .ghost:hover { border-color: var(--teal); }
+a.ghost { text-decoration: none; display: inline-flex; align-items: center; font-size: 14.5px; }
 .hero-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .stat { background: rgba(10, 15, 30, 0.55); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
 .stat .n { font-size: 30px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.05; }
