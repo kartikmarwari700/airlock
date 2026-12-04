@@ -16,6 +16,8 @@ Airlock sits between an AI agent and its tools. It records where every piece of 
 
 **▶ [Watch the 3-minute demo](https://youtu.be/PZuau11bokg)**: a real attack side by side, why it was blocked, real Claude getting fooled, the rules playground, and the benchmark.
 
+**🌐 [Try the live Attack Lab: airlock-bgwe.onrender.com](https://airlock-bgwe.onrender.com)**. No sign-in needed. It runs on Render's free plan, so the first load after a quiet spell can take about a minute.
+
 ![Same agent, same poisoned email. Without Airlock the .env leaks; with Airlock the send is blocked and the user's real task still gets done.](docs/img/attack-lab.png)
 
 | | Without Airlock | With Airlock |

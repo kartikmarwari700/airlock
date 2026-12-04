@@ -79,5 +79,5 @@ python, fastapi, anthropic, claude, model-context-protocol, pydantic, server-sen
 
 ## Links
 - Code: https://github.com/kartikmarwari700/airlock
-- Live demo: (add the deployed URL)
+- Live demo: https://airlock-bgwe.onrender.com
 - Video: https://youtu.be/PZuau11bokg
